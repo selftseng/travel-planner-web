@@ -93,9 +93,10 @@ if not APP_ACCESS_PASSWORD:
         APP_ACCESS_PASSWORD = "travel2027"
         logger.warning("未設定 APP_ACCESS_PASSWORD，目前本機使用預設密碼 travel2027（正式環境請務必透過環境變數覆寫）。")
 TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp").strip()
-AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "50"))
+AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "70"))
 MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "8"))
 GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "LOW").strip().upper()
+GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "2400"))
 MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "6"))
 MAX_HISTORY_ITEM_CHARS = int(os.environ.get("MAX_HISTORY_ITEM_CHARS", "4000"))
 LOGIN_MAX_FAILS = int(os.environ.get("LOGIN_MAX_FAILS", "8"))
@@ -731,7 +732,8 @@ SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精�
    - **已設定總預算且選定來回機票時**：必須以「總預算 − 來回機票總費」作為住宿參考價格上限；若扣除後找不到符合預算上限的住宿，務必明確回覆「**目前沒有合適的住宿方案，建議調整總預算或降低機票預算。**」。
    - **未輸入總預算時**：務必先計算查得的來回機票與實際晚數住宿之**平均參考總價**，再以**「平均價格 ＋ 20%」作為建議總預算**（明確標示平均價與 ＋20% 後的建議總預算），再依此建議總預算提供來回機票與訂房建議。
 6. 【誠實透明】：若某項外部工具暫時無法連線或未設定 API Key，請誠實標註資料限制，切勿憑空捏造即時票價。
-7. 【高易讀性結構化輸出】：
+7. 【高易讀性精簡輸出（控制速度與閱讀體驗）】：
+   - 全文保持精簡俐落（建議 800～1,200 字內），避免長篇重複敘述，讓手機與桌機皆可快速掃描。
    - 開頭先用 2～3 行重點摘要（總天數／晚數、預估機加酒總費用區間、核心亮點）。
    - 使用清楚的階層標題（`##` 分區、`###` 分日或分類），段落精簡不超過 3 行。
    - 航班、飯店與交通比較一律使用精簡 Markdown 表格（欄位控制在 4～5 欄，避免手機閱讀過寬）。
@@ -835,21 +837,22 @@ def _run_sync_fallback_plan(
             SYSTEM_PROMPT
             + static_mode_instruction
             + "\n\n【重要說明】目前外部即時機票／住宿比價服務（Fli／trivago MCP）連線較慢或暫時逾時，"
-            "請直接依你的專業旅遊知識與合理市價，提供完整、清晰且實用的預估參考來回航班、訂房建議與交通動線，"
+            "請直接依你的專業旅遊知識與合理市價，提供完整、清晰且精簡的預估參考來回航班、訂房建議與交通動線，"
             "並在開頭以引用區塊（`> 💡 ...`）誠實註明「外部即時比價暫時逾時，以下先提供預估參考方案」。"
         ),
         "temperature": 0.3,
+        "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
     }
-    tc = _build_thinking_config(GEMINI_THINKING_LEVEL)
+    tc = _build_thinking_config("MINIMAL")
     if tc is not None:
         fb_kwargs["thinking_config"] = tc
 
     resp = client.models.generate_content(
-        model=GEMINI_MODEL,
+        model=GEMINI_ESTIMATE_MODEL,
         contents=contents,
         config=types.GenerateContentConfig(**fb_kwargs),
     )
-    logger.info("同步快速降級備援完成（耗時=%.1fs）。", time.monotonic() - t0)
+    logger.info("同步快速降級備援完成（模型=%s，耗時=%.1fs）。", GEMINI_ESTIMATE_MODEL, time.monotonic() - t0)
     return (resp.text or "").strip()
 
 
@@ -870,6 +873,7 @@ async def run_travel_agent(
     gen_config_kwargs: dict[str, Any] = {
         "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
         "temperature": 0.3,
+        "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
         "automatic_function_calling": types.AutomaticFunctionCallingConfig(
             maximum_remote_calls=5
         ),
