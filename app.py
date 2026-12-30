@@ -93,6 +93,7 @@ if not APP_ACCESS_PASSWORD:
         logger.warning("未設定 APP_ACCESS_PASSWORD，目前本機使用預設密碼 travel2027（正式環境請務必透過環境變數覆寫）。")
 TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp").strip()
 AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "90"))
+MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "12"))
 MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "10"))
 LOGIN_MAX_FAILS = int(os.environ.get("LOGIN_MAX_FAILS", "8"))
 LOGIN_WINDOW_SEC = int(os.environ.get("LOGIN_WINDOW_SEC", "300"))
@@ -471,117 +472,97 @@ def get_smart_transit_route(
 
 
 # ==========================================
-# 3. 持久化 MCP 連線池（背景常駐 Event Loop + 自動重連 + 優雅降級）
+# 3. 非同步執行器與安全 MCP 連線管理（防 anyio 跨 Task 死鎖＋連線逾時降級）
 # ==========================================
-class MCPConnectionPool:
-    """
-    於單一背景執行緒維持 asyncio Event Loop 與長駐 MCP 連線（Fli STDIO + trivago Streamable HTTP），
-    避免每次 /ask 重新啟動子行程，並在任一 MCP 離線時優雅降級。
-    """
+class AsyncRunner:
+    """於單一背景執行緒維持 asyncio Event Loop，逾時時主動取消協程避免卡死。"""
 
     def __init__(self) -> None:
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._run_loop, name="mcp-event-loop", daemon=True)
         self._thread.start()
-        self._lock: Optional[asyncio.Lock] = None
-        self._fli_stack: Optional[AsyncExitStack] = None
-        self._tri_stack: Optional[AsyncExitStack] = None
-        self.fli_session: Optional[ClientSession] = None
-        self.tri_session: Optional[ClientSession] = None
+        self._last_mcp_status: dict[str, bool] = {"fli_ready": False, "trivago_ready": False}
 
     def _run_loop(self) -> None:
         asyncio.set_event_loop(self._loop)
         self._loop.run_forever()
 
-    def _get_lock(self) -> asyncio.Lock:
-        if self._lock is None:
-            self._lock = asyncio.Lock()
-        return self._lock
-
-    async def _connect_fli(self) -> Optional[ClientSession]:
-        if self.fli_session is not None:
-            return self.fli_session
-        if not shutil.which("fli-mcp"):
-            logger.warning("找不到 fli-mcp 執行檔，機票搜尋將暫時停用（請確認已安裝 flights）。")
-            return None
-        stack = AsyncExitStack()
-        try:
-            params = StdioServerParameters(command="fli-mcp", args=[])
-            read_s, write_s = await stack.enter_async_context(stdio_client(params))
-            sess = await stack.enter_async_context(ClientSession(read_s, write_s))
-            await sess.initialize()
-            self._fli_stack = stack
-            self.fli_session = sess
-            logger.info("Fli MCP (STDIO) 長駐連線建立成功。")
-            return sess
-        except Exception as exc:
-            logger.warning("Fli MCP 連線失敗（將優雅降級）：%s", exc)
-            await stack.aclose()
-            return None
-
-    async def _connect_trivago(self) -> Optional[ClientSession]:
-        if self.tri_session is not None:
-            return self.tri_session
-        stack = AsyncExitStack()
-        try:
-            streams = await stack.enter_async_context(
-                _streamable_http_client(TRIVAGO_MCP_URL)
-            )
-            read_s, write_s = streams[0], streams[1]
-            sess = await stack.enter_async_context(ClientSession(read_s, write_s))
-            await sess.initialize()
-            self._tri_stack = stack
-            self.tri_session = sess
-            logger.info("trivago MCP (Streamable HTTP) 長駐連線建立成功。")
-            return sess
-        except Exception as exc:
-            logger.warning("trivago MCP 連線失敗（將優雅降級）：%s", exc)
-            await stack.aclose()
-            return None
-
-    async def ensure_sessions(self) -> list[ClientSession]:
-        """取得目前可用的 MCP Session 清單，缺漏時自動嘗試連線。"""
-        async with self._get_lock():
-            fli, tri = await asyncio.gather(self._connect_fli(), self._connect_trivago())
-            return [s for s in (fli, tri) if s is not None]
-
-    async def reset_sessions(self) -> None:
-        """當發生連線異常時重置並釋放既有 MCP Session。"""
-        async with self._get_lock():
-            for stack in (self._fli_stack, self._tri_stack):
-                if stack is not None:
-                    try:
-                        await stack.aclose()
-                    except Exception:
-                        pass
-            self._fli_stack = None
-            self._tri_stack = None
-            self.fli_session = None
-            self.tri_session = None
+    def set_mcp_status(self, fli_ready: bool, trivago_ready: bool) -> None:
+        self._last_mcp_status = {"fli_ready": fli_ready, "trivago_ready": trivago_ready}
 
     def run(self, coro: Any, timeout: float) -> Any:
-        """從同步 Flask 路由提交協程至背景事件迴圈並等待結果。"""
+        """提交協程至背景事件迴圈；若逾時則取消該 Future，避免殘留任務阻塞。"""
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        return future.result(timeout=timeout)
+        try:
+            return future.result(timeout=timeout)
+        except TimeoutError:
+            future.cancel()
+            raise
 
     def status(self) -> dict[str, bool]:
-        return {
-            "fli_connected": self.fli_session is not None,
-            "trivago_connected": self.tri_session is not None,
-        }
+        return dict(self._last_mcp_status)
 
     def close(self) -> None:
         try:
             if self._loop.is_running():
-                fut = asyncio.run_coroutine_threadsafe(self.reset_sessions(), self._loop)
-                fut.result(timeout=5)
                 self._loop.call_soon_threadsafe(self._loop.stop)
         except Exception:
             pass
 
 
-mcp_pool = MCPConnectionPool()
+mcp_pool = AsyncRunner()
 atexit.register(mcp_pool.close)
+
+
+async def _try_open_fli_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
+    """在同一個 Task 內建立 Fli MCP (STDIO) 連線，含逾時與優雅降級。"""
+    if not shutil.which("fli-mcp"):
+        logger.warning("找不到 fli-mcp 執行檔，略過 Fli MCP。")
+        return None
+    t0 = time.monotonic()
+    sub = AsyncExitStack()
+    try:
+        params = StdioServerParameters(command="fli-mcp", args=[])
+        read_s, write_s = await asyncio.wait_for(
+            sub.enter_async_context(stdio_client(params)),
+            timeout=MCP_CONNECT_TIMEOUT_SEC,
+        )
+        sess = await sub.enter_async_context(ClientSession(read_s, write_s))
+        await asyncio.wait_for(sess.initialize(), timeout=MCP_CONNECT_TIMEOUT_SEC)
+        await stack.enter_async_context(sub)
+        logger.info("Fli MCP 連線成功（%.1fs）。", time.monotonic() - t0)
+        return sess
+    except Exception as exc:
+        logger.warning("Fli MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
+        try:
+            await sub.aclose()
+        except Exception:
+            pass
+        return None
+
+
+async def _try_open_trivago_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
+    """在同一個 Task 內建立 trivago MCP (Streamable HTTP) 連線，含逾時與優雅降級。"""
+    t0 = time.monotonic()
+    sub = AsyncExitStack()
+    try:
+        streams = await asyncio.wait_for(
+            sub.enter_async_context(_streamable_http_client(TRIVAGO_MCP_URL)),
+            timeout=MCP_CONNECT_TIMEOUT_SEC,
+        )
+        read_s, write_s = streams[0], streams[1]
+        sess = await sub.enter_async_context(ClientSession(read_s, write_s))
+        await asyncio.wait_for(sess.initialize(), timeout=MCP_CONNECT_TIMEOUT_SEC)
+        await stack.enter_async_context(sub)
+        logger.info("trivago MCP 連線成功（%.1fs）。", time.monotonic() - t0)
+        return sess
+    except Exception as exc:
+        logger.warning("trivago MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
+        try:
+            await sub.aclose()
+        except Exception:
+            pass
+        return None
 
 
 # ==========================================
@@ -703,40 +684,39 @@ async def run_travel_agent(
             '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）約 NT$13,400"}]。'
         )
 
-    # 取得常駐 MCP Session（若連線中斷則自動重置重連一次）
-    last_exc: Optional[Exception] = None
-    for attempt in range(2):
-        mcp_sessions = await mcp_pool.ensure_sessions()
+    # 在同一個 Task 內安全開啟並釋放 MCP 連線（避免 anyio 跨 Task 死鎖，且單邊失敗可優雅降級）
+    t_start = time.monotonic()
+    async with AsyncExitStack() as stack:
+        fli_sess = await _try_open_fli_mcp(stack)
+        tri_sess = await _try_open_trivago_mcp(stack)
+        mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
+
         tools_list: list[Any] = [
-            *mcp_sessions,
+            *[s for s in (fli_sess, tri_sess) if s is not None],
             get_place_location,
             get_smart_transit_route,
             get_local_transit_route,
             get_korea_transit_route,
         ]
-        try:
-            chat = client.aio.chats.create(
-                model=GEMINI_MODEL,
-                history=formatted_history,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT + static_mode_instruction,
-                    temperature=0.3,
-                    tools=tools_list,
-                ),
-            )
-            response = await chat.send_message(effective_user_query)
-            return (response.text or "").strip()
-        except Exception as exc:
-            last_exc = exc
-            if attempt == 0 and mcp_sessions:
-                logger.warning("Agent 呼叫異常，嘗試重置 MCP 連線池後重試：%s", exc)
-                await mcp_pool.reset_sessions()
-                continue
-            raise
-
-    if last_exc:
-        raise last_exc
-    return ""
+        logger.info(
+            "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
+            GEMINI_MODEL,
+            len(tools_list),
+            time.monotonic() - t_start,
+        )
+        chat = client.aio.chats.create(
+            model=GEMINI_MODEL,
+            history=formatted_history,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT + static_mode_instruction,
+                temperature=0.3,
+                tools=tools_list,
+            ),
+        )
+        remaining = max(20.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 2.0)
+        response = await asyncio.wait_for(chat.send_message(effective_user_query), timeout=remaining)
+        logger.info("Gemini 回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
+        return (response.text or "").strip()
 
 
 # ==========================================
