@@ -714,6 +714,43 @@ def _try_fli_python_api(
     return None
 
 
+def _parse_serpapi_flights(data: dict[str, Any], limit: int = 6) -> list[dict[str, Any]]:
+    """將 SerpApi Google Flights 回傳的 best_flights / other_flights 整理為精簡清單。"""
+    raw_list = (data.get("best_flights") or []) + (data.get("other_flights") or [])
+    flights_out: list[dict[str, Any]] = []
+    for entry in raw_list[:limit]:
+        if not isinstance(entry, dict):
+            continue
+        legs = entry.get("flights") or []
+        leg_summaries = []
+        for leg in legs:
+            if not isinstance(leg, dict):
+                continue
+            dep = leg.get("departure_airport") or {}
+            arr = leg.get("arrival_airport") or {}
+            leg_summaries.append(
+                {
+                    "airline": leg.get("airline"),
+                    "flight_number": leg.get("flight_number"),
+                    "from": dep.get("id"),
+                    "dep_time": dep.get("time"),
+                    "to": arr.get("id"),
+                    "arr_time": arr.get("time"),
+                    "duration_min": leg.get("duration"),
+                }
+            )
+        flights_out.append(
+            {
+                "price_twd_per_person": entry.get("price"),
+                "total_duration_min": entry.get("total_duration"),
+                "trip_type": entry.get("type"),
+                "stops": max(0, len(legs) - 1),
+                "legs": leg_summaries,
+            }
+        )
+    return flights_out
+
+
 def _search_flights_serpapi(
     origin_airport: str,
     destination_airport: str,
@@ -721,93 +758,100 @@ def _search_flights_serpapi(
     return_date: str = "",
     adults: int = 1,
 ) -> Optional[dict[str, Any]]:
-    """透過 SerpApi Google Flights 引擎即時查詢真實來回／單程航班、台幣票價與訂購連結。"""
+    """
+    透過 SerpApi Google Flights 引擎即時查詢真實來回／單程航班、台幣票價與訂購連結。
+    因 Google Flights 來回首頁僅回傳去程班次＋來回總價，若有回程日期會同時並行查詢回程班次，
+    確保去程與回程皆有真實班號與起降時間。
+    """
     if not SERPAPI_API_KEY:
         return None
 
     t0 = time.monotonic()
-    params: dict[str, Any] = {
+    orig = origin_airport.upper()
+    dest = destination_airport.upper()
+    adults_n = max(1, int(adults or 1))
+
+    outbound_params: dict[str, Any] = {
         "engine": "google_flights",
         "api_key": SERPAPI_API_KEY,
-        "departure_id": origin_airport.upper(),
-        "arrival_id": destination_airport.upper(),
+        "departure_id": orig,
+        "arrival_id": dest,
         "outbound_date": departure_date,
-        "adults": max(1, int(adults or 1)),
+        "adults": adults_n,
         "currency": "TWD",
         "hl": "zh-tw",
         "gl": "tw",
         "type": "1" if return_date else "2",
     }
     if return_date:
-        params["return_date"] = return_date
+        outbound_params["return_date"] = return_date
+
+    def _fetch(p: dict[str, Any]) -> dict[str, Any]:
+        r = http_session.get("https://serpapi.com/search.json", params=p, timeout=15)
+        r.raise_for_status()
+        return r.json()
 
     try:
-        res = http_session.get("https://serpapi.com/search.json", params=params, timeout=15)
-        res.raise_for_status()
-        data = res.json()
+        return_data: dict[str, Any] = {}
+        if return_date:
+            return_params: dict[str, Any] = {
+                "engine": "google_flights",
+                "api_key": SERPAPI_API_KEY,
+                "departure_id": dest,
+                "arrival_id": orig,
+                "outbound_date": return_date,
+                "adults": adults_n,
+                "currency": "TWD",
+                "hl": "zh-tw",
+                "gl": "tw",
+                "type": "2",
+            }
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_out = pool.submit(_fetch, outbound_params)
+                f_ret = pool.submit(_fetch, return_params)
+                data = f_out.result(timeout=16)
+                try:
+                    return_data = f_ret.result(timeout=16)
+                except Exception as ret_exc:
+                    logger.warning("SerpApi 回程班次查詢失敗（略過）：%s", ret_exc)
+        else:
+            data = _fetch(outbound_params)
+
         if data.get("error"):
             logger.warning("SerpApi Google Flights 回傳錯誤：%s", data.get("error"))
             return None
 
-        raw_list = (data.get("best_flights") or []) + (data.get("other_flights") or [])
-        flights_out: list[dict[str, Any]] = []
-        for entry in raw_list[:6]:
-            if not isinstance(entry, dict):
-                continue
-            legs = entry.get("flights") or []
-            leg_summaries = []
-            for leg in legs:
-                if not isinstance(leg, dict):
-                    continue
-                dep = leg.get("departure_airport") or {}
-                arr = leg.get("arrival_airport") or {}
-                leg_summaries.append(
-                    {
-                        "airline": leg.get("airline"),
-                        "flight_number": leg.get("flight_number"),
-                        "from": dep.get("id"),
-                        "dep_time": dep.get("time"),
-                        "to": arr.get("id"),
-                        "arr_time": arr.get("time"),
-                        "duration_min": leg.get("duration"),
-                    }
-                )
-            flights_out.append(
-                {
-                    "price_twd_per_person": entry.get("price"),
-                    "total_duration_min": entry.get("total_duration"),
-                    "trip_type": entry.get("type"),
-                    "stops": max(0, len(legs) - 1),
-                    "legs": leg_summaries,
-                }
-            )
+        outbound_flights = _parse_serpapi_flights(data, limit=6)
+        return_flights = _parse_serpapi_flights(return_data, limit=6) if return_data and not return_data.get("error") else []
 
         gf_url = (
             (data.get("search_metadata") or {}).get("google_flights_url")
             or (
-                f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
-                f"+to+{destination_airport.upper()}+on+{departure_date}"
+                f"https://www.google.com/travel/flights?q=Flights+from+{orig}"
+                f"+to+{dest}+on+{departure_date}"
                 + (f"+through+{return_date}" if return_date else "")
                 + "&curr=TWD&hl=zh-TW"
             )
         )
-        _MCP_LAST_STATUS["fli_ok"] = bool(flights_out)
+        _MCP_LAST_STATUS["fli_ok"] = bool(outbound_flights)
         logger.info(
-            "SerpApi Google Flights 查詢成功（%s->%s，筆數=%d，耗時=%.1fs）。",
-            origin_airport.upper(),
-            destination_airport.upper(),
-            len(flights_out),
+            "SerpApi Google Flights 查詢成功（%s<->%s，去程=%d/回程=%d，耗時=%.1fs）。",
+            orig,
+            dest,
+            len(outbound_flights),
+            len(return_flights),
             time.monotonic() - t0,
         )
         return {
             "source": "serpapi_google_flights",
-            "origin": origin_airport.upper(),
-            "destination": destination_airport.upper(),
+            "origin": orig,
+            "destination": dest,
             "departure_date": departure_date,
             "return_date": return_date,
-            "adults": max(1, int(adults or 1)),
+            "adults": adults_n,
             "booking_search_url": gf_url,
-            "flights": flights_out,
+            "outbound_flights_with_roundtrip_price": outbound_flights,
+            "return_flights_on_return_date": return_flights,
         }
     except Exception as exc:
         logger.warning("SerpApi Google Flights 呼叫失敗（%.1fs）：%s", time.monotonic() - t0, exc)
