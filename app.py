@@ -87,6 +87,8 @@ if not APP_ACCESS_PASSWORD:
         APP_ACCESS_PASSWORD = "travel2027"
         logger.warning("未設定 APP_ACCESS_PASSWORD，目前本機使用預設密碼 travel2027（正式環境請務必透過環境變數覆寫）。")
 TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp").strip()
+KIWI_MCP_URL = os.environ.get("KIWI_MCP_URL", "https://mcp.kiwi.com").strip()
+SERPAPI_MONTHLY_LIMIT = int(os.environ.get("SERPAPI_MONTHLY_LIMIT", "230"))
 AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "70"))
 MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "8"))
 GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "LOW").strip().upper()
@@ -903,6 +905,235 @@ def _try_fli_python_api(
     return None
 
 
+_SERPAPI_QUOTA_LOCK = threading.Lock()
+_SERPAPI_QUOTA_STATE: dict[str, Any] = {
+    "month": "",
+    "local_count": 0,
+    "remote_count": 0,
+    "last_sync": 0.0,
+}
+
+
+def _taipei_year_month() -> str:
+    """回傳台灣時區（UTC+8）目前的 YYYY-MM，供隔月 1 日自動重置 SerpApi 額度判斷。"""
+    return (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m")
+
+
+def _get_serpapi_monthly_status(force_sync: bool = False) -> dict[str, Any]:
+    """
+    取得 SerpApi 當月累積使用量與是否達到切換門檻（預設 230 次）：
+    - 跨入隔月（YYYY-MM 變更）時自動重置回 0 並恢復以 SerpApi 為主力。
+    - 定期透過免費的 SerpApi Account API 同步實際當月用量（不消耗搜尋額度），避免雲端重啟漏計。
+    """
+    now_ym = _taipei_year_month()
+    now_ts = time.monotonic()
+    need_sync = False
+
+    with _SERPAPI_QUOTA_LOCK:
+        if _SERPAPI_QUOTA_STATE["month"] != now_ym:
+            logger.info(
+                "偵測到跨月重置（%s -> %s），SerpApi 月計數歸零並恢復為主力航班來源。",
+                _SERPAPI_QUOTA_STATE["month"] or "初始化",
+                now_ym,
+            )
+            _SERPAPI_QUOTA_STATE["month"] = now_ym
+            _SERPAPI_QUOTA_STATE["local_count"] = 0
+            _SERPAPI_QUOTA_STATE["remote_count"] = 0
+            _SERPAPI_QUOTA_STATE["last_sync"] = 0.0
+
+        if SERPAPI_API_KEY and (force_sync or (now_ts - float(_SERPAPI_QUOTA_STATE["last_sync"])) >= 300):
+            need_sync = True
+
+    if need_sync:
+        try:
+            r = http_session.get(
+                "https://serpapi.com/account.json",
+                params={"api_key": SERPAPI_API_KEY},
+                timeout=3,
+            )
+            if r.ok:
+                acc = r.json() or {}
+                remote_used = int(acc.get("this_month_usage") or 0)
+                with _SERPAPI_QUOTA_LOCK:
+                    if _SERPAPI_QUOTA_STATE["month"] == now_ym:
+                        _SERPAPI_QUOTA_STATE["remote_count"] = remote_used
+                        _SERPAPI_QUOTA_STATE["last_sync"] = now_ts
+        except Exception as exc:
+            logger.debug("同步 SerpApi Account 當月用量略過：%s", exc)
+            with _SERPAPI_QUOTA_LOCK:
+                _SERPAPI_QUOTA_STATE["last_sync"] = now_ts
+
+    with _SERPAPI_QUOTA_LOCK:
+        usage = max(int(_SERPAPI_QUOTA_STATE["local_count"]), int(_SERPAPI_QUOTA_STATE["remote_count"]))
+        over_limit = usage >= SERPAPI_MONTHLY_LIMIT
+        return {
+            "month": _SERPAPI_QUOTA_STATE["month"],
+            "usage": usage,
+            "limit": SERPAPI_MONTHLY_LIMIT,
+            "over_limit": over_limit,
+        }
+
+
+def _record_serpapi_usage(count: int = 1) -> None:
+    """記錄本次 SerpApi 實際呼叫次數（隔月自動歸零）。"""
+    now_ym = _taipei_year_month()
+    with _SERPAPI_QUOTA_LOCK:
+        if _SERPAPI_QUOTA_STATE["month"] != now_ym:
+            _SERPAPI_QUOTA_STATE["month"] = now_ym
+            _SERPAPI_QUOTA_STATE["local_count"] = 0
+            _SERPAPI_QUOTA_STATE["remote_count"] = 0
+            _SERPAPI_QUOTA_STATE["last_sync"] = 0.0
+        _SERPAPI_QUOTA_STATE["local_count"] = int(_SERPAPI_QUOTA_STATE["local_count"]) + max(0, int(count))
+
+
+def _iso_to_kiwi_date(iso_date: str) -> str:
+    """將 YYYY-MM-DD 轉換為 Kiwi.com MCP 規定的 dd/mm/yyyy 格式。"""
+    s = (iso_date or "").strip()
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})$", s)
+    if m:
+        return f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+    return s
+
+
+def _search_flights_kiwi_mcp(
+    origin_airport: str,
+    destination_airport: str,
+    departure_date: str,
+    return_date: str = "",
+    adults: int = 1,
+) -> Optional[dict[str, Any]]:
+    """
+    透過 Kiwi.com 官方遠端 MCP（https://mcp.kiwi.com）單次無狀態 HTTP POST 查詢即時來回／單程航班、
+    台幣票價、行李額度與超短直連訂購連結（免費免 API Key）。
+    """
+    t0 = time.monotonic()
+    orig = origin_airport.upper()
+    dest = destination_airport.upper()
+    adults_n = max(1, int(adults or 1))
+    args: dict[str, Any] = {
+        "flyFrom": orig,
+        "flyTo": dest,
+        "departureDate": _iso_to_kiwi_date(departure_date),
+        "adults": adults_n,
+        "currency": "TWD",
+        "locale": "zh",
+        "sort": "quality",
+    }
+    if return_date:
+        args["returnDate"] = _iso_to_kiwi_date(return_date)
+
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+    }
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "search-flight", "arguments": args},
+    }
+    try:
+        r = http_session.post(KIWI_MCP_URL, json=payload, headers=headers, timeout=18)
+        r.raise_for_status()
+        raw_body = r.text
+        parsed_rpc: dict[str, Any] = {}
+        if "data:" in raw_body:
+            for line in raw_body.splitlines():
+                if line.startswith("data:"):
+                    try:
+                        parsed_rpc = json.loads(line[5:].strip())
+                    except Exception:
+                        pass
+        else:
+            parsed_rpc = r.json()
+
+        content_items = (parsed_rpc.get("result") or {}).get("content") or []
+        text_payload = ""
+        for item in content_items:
+            if isinstance(item, dict) and item.get("text"):
+                text_payload = item["text"]
+                break
+        if not text_payload:
+            logger.warning("Kiwi.com MCP 未回傳有效航班內容（%.1fs）。", time.monotonic() - t0)
+            return None
+
+        kiwi_data = json.loads(text_payload)
+        itineraries = kiwi_data.get("itineraries") or []
+        if not itineraries:
+            logger.warning("Kiwi.com MCP 查無航班（%s->%s，%.1fs）。", orig, dest, time.monotonic() - t0)
+            return None
+
+        def _fmt_leg(leg: Optional[dict[str, Any]]) -> dict[str, Any]:
+            if not isinstance(leg, dict):
+                return {}
+            segs = leg.get("segments") or []
+            carriers = []
+            flight_nums = []
+            for s in segs:
+                if isinstance(s, dict):
+                    cn = s.get("carrierName") or s.get("carrier")
+                    fn = s.get("flightNumber")
+                    if cn and cn not in carriers:
+                        carriers.append(cn)
+                    if fn:
+                        flight_nums.append(fn)
+            return {
+                "airlines": " / ".join(carriers),
+                "flight_numbers": " / ".join(flight_nums),
+                "from": leg.get("from"),
+                "to": leg.get("to"),
+                "dep_time": (leg.get("departureTime") or "")[:16].replace("T", " "),
+                "arr_time": (leg.get("arrivalTime") or "")[:16].replace("T", " "),
+                "stops": leg.get("stops", 0),
+                "duration_min": int(round(float(leg.get("durationSeconds") or 0) / 60.0)),
+            }
+
+        flights_out: list[dict[str, Any]] = []
+        for it in itineraries[:6]:
+            if not isinstance(it, dict):
+                continue
+            total_price = int(round(float(it.get("price") or 0)))
+            per_person = int(round(total_price / adults_n)) if total_price > 0 else 0
+            bag = it.get("baggage") or {}
+            flights_out.append(
+                {
+                    "price_twd_total": total_price,
+                    "price_twd_per_person": per_person,
+                    "booking_url": it.get("bookingUrl") or "",
+                    "baggage": {
+                        "cabin_bags": bag.get("cabinBag", 0),
+                        "checked_bags": bag.get("checkedBag", 0),
+                    },
+                    "outbound": _fmt_leg(it.get("outbound")),
+                    "inbound": _fmt_leg(it.get("inbound")) if it.get("inbound") else None,
+                }
+            )
+
+        _MCP_LAST_STATUS["kiwi_ok"] = bool(flights_out)
+        _MCP_LAST_STATUS["fli_ok"] = bool(flights_out)
+        logger.info(
+            "Kiwi.com MCP 查詢成功（%s<->%s，筆數=%d，耗時=%.1fs）。",
+            orig,
+            dest,
+            len(flights_out),
+            time.monotonic() - t0,
+        )
+        return {
+            "source": "kiwi_mcp",
+            "origin": orig,
+            "destination": dest,
+            "departure_date": departure_date,
+            "return_date": return_date,
+            "adults": adults_n,
+            "currency": kiwi_data.get("currency") or "TWD",
+            "flights": flights_out,
+        }
+    except Exception as exc:
+        _MCP_LAST_STATUS["kiwi_ok"] = False
+        logger.warning("Kiwi.com MCP 查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        return None
+
+
 def _parse_serpapi_flights(data: dict[str, Any], limit: int = 6) -> list[dict[str, Any]]:
     """將 SerpApi Google Flights 回傳的 best_flights / other_flights 整理為精簡清單。"""
     raw_list = (data.get("best_flights") or []) + (data.get("other_flights") or [])
@@ -976,6 +1207,7 @@ def _search_flights_serpapi(
         outbound_params["return_date"] = return_date
 
     def _fetch(p: dict[str, Any]) -> dict[str, Any]:
+        _record_serpapi_usage(1)
         r = http_session.get("https://serpapi.com/search.json", params=p, timeout=15)
         r.raise_for_status()
         return r.json()
@@ -1055,15 +1287,33 @@ def search_flights_fli(
     adults: int = 1,
 ) -> dict[str, Any]:
     """
-    查詢即時來回／單程機票與訂購連結：
-    1. 若已設定 SERPAPI_API_KEY，優先呼叫穩定的 SerpApi Google Flights API。
-    2. 否則嘗試同行程 `fli` API 與 `fli-mcp` STDIO 備援。
+    查詢即時來回／單程機票與訂購連結（智慧額度分流）：
+    1. 預設以 SerpApi Google Flights 為主力；若當月累積用量達 SERPAPI_MONTHLY_LIMIT（預設 230 次），
+       自動切換至免費的 Kiwi.com MCP，並於隔月 1 日自動重置回 SerpApi。
+    2. 若 SerpApi 失敗或未設定 Key，自動備援至 Kiwi.com MCP。
+    3. 最後才使用本機 `fli` Python API 與 `fli-mcp` STDIO 備援。
     """
-    serp_res = _search_flights_serpapi(
+    quota = _get_serpapi_monthly_status()
+    if SERPAPI_API_KEY and not quota["over_limit"]:
+        serp_res = _search_flights_serpapi(
+            origin_airport, destination_airport, departure_date, return_date, adults
+        )
+        if serp_res is not None:
+            return serp_res
+        logger.info("SerpApi Google Flights 失敗，自動切換至 Kiwi.com MCP 備援。")
+    elif SERPAPI_API_KEY and quota["over_limit"]:
+        logger.info(
+            "SerpApi %s 月累積用量已達 %d/%d 次，自動切換至 Kiwi.com MCP（隔月將自動重置回 SerpApi）。",
+            quota["month"],
+            quota["usage"],
+            quota["limit"],
+        )
+
+    kiwi_res = _search_flights_kiwi_mcp(
         origin_airport, destination_airport, departure_date, return_date, adults
     )
-    if serp_res is not None:
-        return serp_res
+    if kiwi_res is not None:
+        return kiwi_res
 
     direct = _try_fli_python_api(origin_airport, destination_airport, departure_date, return_date)
     if direct is not None:
@@ -1471,7 +1721,7 @@ def _prepare_agent_prompt(
         static_mode_instruction = (
             "\n\n【目前階段：結構化條件首次查詢（必須完整輸出以下 4 個分區）】\n"
             "1. **重點摘要**：總天數／晚數、總預算（若未填則列平均價與 ＋20% 建議總預算）與機加酒預估總費。\n"
-            "2. **✈️ 來回航班比較表**：列出 3～4 組真實航班、起降時間與每人／總票價，並附上 `[前往 Google Flights 訂購](booking_search_url)`。\n"
+            "2. **✈️ 來回航班比較表**：列出 3～4 組真實航班、起降時間與每人／總票價，並附上訂購超連結（SerpApi 來源用 `[前往 Google Flights 訂購](booking_search_url)`；Kiwi.com MCP 來源用每組航班各自的 `[前往 Kiwi.com 訂購](booking_url)`）。\n"
             "3. **🏨 精選住宿比價表**：採用 trivago 真實飯店資料，列每晚價、總晚數總價、評分與每間飯店的 `[前往 trivago 預訂](booking_url)`。\n"
             "4. **🗺️ 每日完整行程規劃（Day 1 ～ Day N）與 🚕 當地智慧交通完整攻略**：\n"
             "   - **每日行程**：請完整寫出 Day 1 至最後一天的「上午／午餐／下午／晚餐與夜間」順路動線、建議停留時間、景點亮點與高評分在地美食推薦（充分結合預抓的 `top_places` 真實評分與地址）。\n"
@@ -1573,10 +1823,20 @@ _DEST_AIRPORT_NAME_MAP = {
 
 
 def search_travel_blogs(query: str, max_results: int = 6) -> dict[str, Any]:
-    """透過 SerpApi Google Search 查詢繁體中文旅遊部落格／網紅推薦文章真實連結。"""
+    """透過 SerpApi Google Search 查詢繁體中文旅遊部落格／網紅推薦文章真實連結（受當月 230 次額度上限保護）。"""
     if not SERPAPI_API_KEY:
         return {"source": "serpapi_blogs", "articles": []}
+    quota = _get_serpapi_monthly_status()
+    if quota["over_limit"]:
+        logger.info(
+            "SerpApi %s 月累積用量已達 %d/%d 次，本月略過部落格查詢以保留額度。",
+            quota["month"],
+            quota["usage"],
+            quota["limit"],
+        )
+        return {"source": "serpapi_blogs", "articles": [], "quota_paused": True}
     t0 = time.monotonic()
+    _record_serpapi_usage(1)
     params = {
         "engine": "google",
         "api_key": SERPAPI_API_KEY,
@@ -3615,12 +3875,16 @@ def health():
     """健康檢查端點：未登入時僅回傳最小狀態，避免洩漏內部設定與元件資訊。"""
     if not _is_authenticated():
         return jsonify({"status": "ok"})
+    quota = _get_serpapi_monthly_status()
     return jsonify(
         {
             "status": "ok",
             "services": {
                 "gemini_configured": bool(GEMINI_API_KEY),
                 "serpapi_configured": bool(SERPAPI_API_KEY),
+                "serpapi_monthly_quota": quota,
+                "flight_primary_active": "kiwi_mcp" if (not SERPAPI_API_KEY or quota["over_limit"]) else "serpapi_google_flights",
+                "kiwi_mcp_url": KIWI_MCP_URL,
                 "google_maps_configured": bool(GOOGLE_MAPS_API_KEY),
                 "kakao_mobility_configured": bool(KAKAO_REST_API_KEY),
                 "password_protected": bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
