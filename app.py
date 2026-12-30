@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any, Optional, Tuple
+from urllib.parse import quote
 
 import requests
 from flask import Flask, jsonify, render_template_string, request, session
@@ -382,13 +383,29 @@ def get_local_transit_route(
     if mode in {"DRIVE", "TWO_WHEELER"}:
         payload["routingPreference"] = "TRAFFIC_AWARE"
 
+    gmaps_mode = {"TRANSIT": "transit", "DRIVE": "driving", "WALK": "walking", "BICYCLE": "bicycling"}.get(
+        mode, "transit"
+    )
+    gmaps_route_url = (
+        f"https://www.google.com/maps/dir/?api=1"
+        f"&origin={quote(origin)}&destination={quote(destination)}&travelmode={gmaps_mode}"
+    )
     try:
         res = http_session.post(GOOGLE_ROUTES_COMPUTE_URL, json=payload, headers=headers, timeout=12)
         res.raise_for_status()
-        return {"source": "google_routes", "travel_mode": mode, "data": res.json()}
+        return {
+            "source": "google_routes",
+            "travel_mode": mode,
+            "google_maps_route_url": gmaps_route_url,
+            "data": res.json(),
+        }
     except Exception as exc:
         logger.warning("Routes API error: %s", exc)
-        return {"source": "google_routes", "error": "大眾運輸路線查詢失敗"}
+        return {
+            "source": "google_routes",
+            "google_maps_route_url": gmaps_route_url,
+            "error": "大眾運輸路線查詢失敗",
+        }
 
 
 def get_korea_transit_route(origin: str, destination: str) -> dict[str, Any]:
@@ -432,15 +449,27 @@ def get_korea_transit_route(origin: str, destination: str) -> dict[str, Any]:
                 for guide in sec.get("guides", [])[:10]:
                     if guide.get("guidance"):
                         guides.append(guide["guidance"])
+            dist_m = summary.get("distance") or 0
+            kakao_map_url = (
+                f"https://map.kakao.com/link/from/{quote(orig[2])},{orig[1]},{orig[0]}"
+                f"/to/{quote(dest[2])},{dest[1]},{dest[0]}"
+            )
+            google_maps_url = (
+                f"https://www.google.com/maps/dir/?api=1"
+                f"&origin={orig[1]},{orig[0]}&destination={dest[1]},{dest[0]}&travelmode=driving"
+            )
             return {
                 "source": "kakao_mobility",
                 "origin": orig[2],
                 "destination": dest[2],
-                "distance_meters": summary.get("distance"),
+                "distance_meters": dist_m,
+                "distance_km": round(dist_m / 1000, 1),
                 "duration_minutes": round(summary.get("duration", 0) / 60, 1),
                 "taxi_fare_krw": fare.get("taxi"),
                 "toll_fare_krw": fare.get("toll"),
                 "route_guides": guides[:10],
+                "kakao_map_route_url": kakao_map_url,
+                "google_maps_route_url": google_maps_url,
             }
         return {"source": "kakao_mobility", "error": "查無可用路線"}
     except Exception as exc:
@@ -1282,7 +1311,7 @@ def _prepare_agent_prompt(
             "3. **🏨 精選住宿比價表**：採用 trivago 真實飯店資料，列每晚價、總晚數總價、評分與每間飯店的 `[前往 trivago 預訂](booking_url)`。\n"
             "4. **🗺️ 每日行程規劃（Day 1 ～ Day N）與 🚕 當地智慧交通詳解**：\n"
             "   - 必寫出每天（Day 1 至最後一天）的上午／下午／晚上精簡動線與高評分景點美食（結合預抓的 `top_places`）。\n"
-            "   - 交通部分必須直接引用預抓的 `airport_to_city_transit` 真實數據（如 Kakao Mobility 的真實車程分鐘數、距離公里、計程車預估韓元車資、過路費與實際路線指引，或 Google Routes 的大眾運輸時間與轉乘車次），切勿只寫空泛建議！\n"
+            "   - 交通部分必須直接引用預抓的 `airport_to_city_transit` 真實數據（如 Kakao Mobility 的真實車程分鐘數、距離公里、計程車預估韓元車資、過路費與實際路線指引，或 Google Routes 的大眾運輸時間與轉乘車次），**並務必附上可點擊的地圖路線連結（`[開啟 Kakao Map 路線導航](kakao_map_route_url)` 與 `[開啟 Google Maps 路線](google_maps_route_url)`）**，切勿只寫空泛建議！\n"
             "5. **航班按鈕 JSON**：務必在回覆最末端用三個反引號包住 `flights_json` 區塊（不可省略標記，最多 4 筆）：\n"
             "```flights_json\n"
             '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]\n'
