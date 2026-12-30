@@ -20,23 +20,26 @@ from __future__ import annotations
 import gc
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import threading
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from typing import Any, Optional, Tuple
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import requests
+from requests.adapters import HTTPAdapter
 from flask import Flask, jsonify, render_template_string, request, session
 from google import genai
 from google.genai import types
@@ -133,7 +136,20 @@ app.config["PERMANENT_SESSION_LIFETIME"] = IDLE_TIMEOUT_SEC
 
 # 共用 HTTP 連線池（減少重複 TLS 握手延遲）
 http_session = requests.Session()
+_http_adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+http_session.mount("https://", _http_adapter)
+http_session.mount("http://", _http_adapter)
 client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
+
+
+def _redact_secrets(msg: Any) -> str:
+    """遮蔽錯誤訊息中可能夾帶的 API Key（避免外洩至雲端日誌）。"""
+    text = str(msg or "")
+    text = re.sub(r"(api_key|key|token)=([^&\s\"']+)", r"\1=***", text, flags=re.IGNORECASE)
+    for secret_val in (SERPAPI_API_KEY, GEMINI_API_KEY, GOOGLE_MAPS_API_KEY, KAKAO_REST_API_KEY):
+        if secret_val and len(secret_val) >= 8:
+            text = text.replace(secret_val, "***")
+    return text
 
 # 韓國地點關鍵字（供智慧交通分流使用）
 KOREA_KEYWORDS = (
@@ -179,9 +195,19 @@ class _SlidingWindowLimiter:
                 return True, retry_after
             return False, 0
 
+    def _sweep_if_needed(self, now: float, window_sec: int) -> None:
+        """當追蹤鍵數超過 500 時自動清理過期鍵，防止雲端長駐記憶體緩慢成長。"""
+        if len(self._buckets) <= 500:
+            return
+        cutoff = now - max(window_sec, 300)
+        stale_keys = [k for k, evs in self._buckets.items() if not evs or evs[-1] <= cutoff]
+        for k in stale_keys:
+            self._buckets.pop(k, None)
+
     def record(self, key: str, window_sec: int) -> None:
         now = time.monotonic()
         with self._lock:
+            self._sweep_if_needed(now, window_sec)
             self._prune(key, now, window_sec)
             self._buckets[key].append(now)
 
@@ -305,11 +331,34 @@ def _verify_history(raw_history: Any, signature: str, sid: str) -> Tuple[list[di
 # ==========================================
 # 2. 地圖與智慧交通分流工具（Google Maps + Kakao Mobility）
 # ==========================================
+def _is_public_hostname(host: str) -> bool:
+    """SSRF 防護：驗證目標主機解析出的所有 IP 皆為公網位址，封鎖內網／本機／雲端 Metadata 位址。"""
+    h = (host or "").strip().lower().split(":", 1)[0].strip("[]")
+    if not h or h in ("localhost", "localhost.localdomain") or h.endswith(".local") or h.endswith(".internal"):
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(h)
+        return ip_obj.is_global
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(h, None, proto=socket.IPPROTO_TCP)
+        if not infos:
+            return False
+        for info in infos:
+            ip_str = info[4][0]
+            if not ipaddress.ip_address(ip_str).is_global:
+                return False
+        return True
+    except Exception:
+        return False
+
+
 def _validate_https_url(url: str) -> str:
     """
-    驗證外部連結是否具備有效 HTTPS 憑證（verify=True，限時 2.5 秒）：
+    驗證外部連結是否具備有效 HTTPS 憑證且非內網位址（SSRF 防護＋TLS verify=True，限時 2.5 秒）：
     - 若為 http:// 嘗試升級 https:// 並檢查憑證；
-    - 憑證無效、過期或無法安全連線時回傳空字串，讓系統自動改用 Google Maps 等安全連結。
+    - 內網／保留 IP、憑證無效、過期或無法安全連線時回傳空字串，讓系統自動改用 Google Maps 等安全連結。
     """
     u = (url or "").strip()
     if not u:
@@ -318,15 +367,19 @@ def _validate_https_url(url: str) -> str:
         u = "https://" + u[7:]
     if not u.lower().startswith("https://"):
         return ""
-    # 大型官方平台（Google / trivago / Kakao）免重複探測
+    # 大型官方平台（Google / trivago / Kiwi / Kakao）免重複探測
     trusted_hosts = (
         "google.com", "maps.google.com", "maps.app.goo.gl",
-        "trivago.com", "trivago.com.tw", "map.kakao.com",
+        "trivago.com", "trivago.com.tw", "kiwi.com", "map.kakao.com",
     )
     try:
-        host = u.split("://", 1)[1].split("/", 1)[0].lower()
+        host = (urlsplit(u).hostname or "").lower()
+        if not host:
+            return ""
         if any(host == th or host.endswith("." + th) for th in trusted_hosts):
             return u
+        if not _is_public_hostname(host):
+            return ""
     except Exception:
         return ""
 
@@ -340,6 +393,9 @@ def _validate_https_url(url: str) -> str:
         )
         final_url = (r.url or u).strip()
         if not final_url.lower().startswith("https://"):
+            return ""
+        final_host = (urlsplit(final_url).hostname or "").lower()
+        if not final_host or not _is_public_hostname(final_host):
             return ""
         # 部分網站不支援 HEAD 回 405，但能走到這裡代表 TLS/SSL 憑證已通過驗證
         if r.status_code < 400 or r.status_code in (403, 405):
@@ -916,7 +972,7 @@ _SERPAPI_QUOTA_STATE: dict[str, Any] = {
 
 def _taipei_year_month() -> str:
     """回傳台灣時區（UTC+8）目前的 YYYY-MM，供隔月 1 日自動重置 SerpApi 額度判斷。"""
-    return (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m")
+    return (datetime.now(timezone.utc) + timedelta(hours=8)).strftime("%Y-%m")
 
 
 def _get_serpapi_monthly_status(force_sync: bool = False) -> dict[str, Any]:
@@ -959,7 +1015,7 @@ def _get_serpapi_monthly_status(force_sync: bool = False) -> dict[str, Any]:
                         _SERPAPI_QUOTA_STATE["remote_count"] = remote_used
                         _SERPAPI_QUOTA_STATE["last_sync"] = now_ts
         except Exception as exc:
-            logger.debug("同步 SerpApi Account 當月用量略過：%s", exc)
+            logger.debug("同步 SerpApi Account 當月用量略過：%s", _redact_secrets(exc))
             with _SERPAPI_QUOTA_LOCK:
                 _SERPAPI_QUOTA_STATE["last_sync"] = now_ts
 
@@ -1275,7 +1331,7 @@ def _search_flights_serpapi(
             "return_flights_on_return_date": return_flights,
         }
     except Exception as exc:
-        logger.warning("SerpApi Google Flights 呼叫失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        logger.warning("SerpApi Google Flights 呼叫失敗（%.1fs）：%s", time.monotonic() - t0, _redact_secrets(exc))
         return None
 
 
@@ -1871,7 +1927,7 @@ def search_travel_blogs(query: str, max_results: int = 6) -> dict[str, Any]:
         logger.info("SerpApi 旅遊部落格查詢完成（query=%s，通過 SSL 筆數=%d，耗時=%.1fs）。", query, len(articles), time.monotonic() - t0)
         return {"source": "serpapi_blogs", "query": query, "articles": articles}
     except Exception as exc:
-        logger.warning("SerpApi 部落格查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        logger.warning("SerpApi 部落格查詢失敗（%.1fs）：%s", time.monotonic() - t0, _redact_secrets(exc))
         return {"source": "serpapi_blogs", "articles": []}
 
 
@@ -3301,20 +3357,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    async function logoutSession() {
-      try {
-        const res = await fetch("/auth/logout", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "X-CSRF-Token": csrfToken }
-        });
-        const data = await res.json().catch(() => ({}));
-        syncCsrfToken(data.csrf_token);
-      } catch (_) {}
-      setAuthUI(false);
-      showToast("已安全登出");
-    }
-
     function getCurrentDest() {
       const usePreset = document.getElementById("dest-preset-toggle")?.checked;
       if (usePreset) {
@@ -3842,6 +3884,20 @@ CSP_POLICY = (
 )
 
 
+@app.after_request
+def apply_security_headers(resp):
+    """全站統一補齊安全 HTTP 標頭（含 HSTS、Permissions-Policy 與 API 防快取）。"""
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
+    if IS_CLOUD_ENV or request.is_secure:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.path.startswith(("/api/", "/auth/")):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.errorhandler(413)
 def handle_payload_too_large(_err):
     return jsonify({"error": "請求內容過大，請縮短輸入後重試。"}), 413
@@ -4070,6 +4126,14 @@ def compile_plan():
         return jsonify({"error": "未設定 GEMINI_API_KEY"}), 503
 
     sid = _ensure_session_sid()
+    rate_key = f"pdf:{_client_ip()}:{sid}"
+    limited, retry_after = _ask_rate_limiter.is_limited(rate_key, 6, 60)
+    if limited:
+        resp = jsonify({"error": f"PDF 彙整過於頻繁，請於 {retry_after} 秒後再試。"})
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp, 429
+    _ask_rate_limiter.record(rate_key, 60)
+
     data = request.get_json(silent=True) or {}
     raw_history = data.get("history", [])
     history_sig = str(data.get("history_sig", ""))
