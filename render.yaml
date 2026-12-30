@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: travel-planner-web
+    name: travel-planner
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
