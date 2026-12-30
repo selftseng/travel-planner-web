@@ -1266,27 +1266,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .chip:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
 
-    /* 高對比即時錄音狀態列（P1 優化） */
-    .voice-banner {
-      display: none; align-items: center; justify-content: space-between; gap: 10px;
-      background: var(--accent-soft); border: 1px solid rgba(184, 93, 59, 0.35);
-      color: var(--accent); padding: 8px 14px; border-radius: 12px;
-      margin-bottom: 8px; font-size: 12.5px; font-weight: 600;
-    }
-    .voice-banner.show { display: flex; }
-    .wave-bars { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
-    .wave-bars span {
-      width: 3px; height: 6px; border-radius: 2px; background: var(--accent);
-      animation: wave 0.9s ease-in-out infinite;
-    }
-    .wave-bars span:nth-child(2) { animation-delay: 0.15s; }
-    .wave-bars span:nth-child(3) { animation-delay: 0.3s; }
-    @keyframes wave { 0%, 100% { height: 5px; } 50% { height: 14px; } }
-    .voice-stop-btn {
-      background: var(--accent); color: #fff; border: none;
-      padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer;
-    }
-
     .input-box {
       display: flex; align-items: flex-end; gap: 8px; width: 100%; max-width: 100%;
       background: var(--surface); border: 1px solid var(--border-strong);
@@ -1297,22 +1276,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       flex: 1; min-width: 0; width: 100%; border: none; background: transparent; color: var(--ink);
       font-family: inherit; font-size: 14px; line-height: 1.5;
       resize: none; min-height: 32px; max-height: 120px; padding: 6px 0; outline: none;
-    }
-    .voice-btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      min-width: 44px; height: 40px; padding: 0 14px; border-radius: 999px;
-      border: 1px solid rgba(184, 93, 59, 0.35); background: var(--accent-soft); color: var(--accent);
-      font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-      transition: all 0.15s;
-    }
-    .voice-btn.recording {
-      background: var(--danger); border-color: var(--danger); color: #fff;
-      animation: pulseMic 1.2s infinite;
-    }
-    @keyframes pulseMic {
-      0% { box-shadow: 0 0 0 0 rgba(197, 48, 48, 0.35); }
-      70% { box-shadow: 0 0 0 8px rgba(197, 48, 48, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(197, 48, 48, 0); }
     }
     button.send {
       background: var(--brand); color: var(--brand-ink); border: none;
@@ -1397,9 +1360,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .table-scroll-hint { display: block; }
       .composer-shell { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
       .input-box { border-radius: 18px; padding: 5px 6px 5px 12px; gap: 6px; }
-      .voice-btn { height: 42px; min-width: 42px; padding: 0 10px; }
-      .voice-btn .voice-label { display: none; }
-      button.send { height: 42px; padding: 0 14px; font-size: 13px; }
+      button.send { height: 42px; padding: 0 16px; font-size: 13px; }
     }
 
     /* 超窄螢幕手機（< 420px）：表單日期改單欄，避免 iOS 日期選擇器撐爆寬度 */
@@ -1527,7 +1488,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <span class="pill">trivago 住宿</span>
         <span class="pill">Google Routes</span>
         <span class="pill">Kakao 韓國分流</span>
-        <span class="pill">支援語音輸入</span>
       </div>
     </aside>
 
@@ -1541,7 +1501,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             </div>
             <div class="bot-body">
               <h1>開啟您的下一趟精品自由行</h1>
-              <p>在左側（平板與手機請點上方「編輯條件」）輸入出發地、目的地、日期與預算，或直接按下下方 <strong>語音輸入</strong>，讓我為您即時比價機票、飯店與當地交通。</p>
+              <p>在左側（平板與手機請點上方「編輯條件」）選擇出發地、目的地、日期與天數，或直接在下方輸入您的旅遊需求，讓我為您即時比價機票、飯店與當地交通。</p>
               <blockquote><strong>顧問小提示：</strong>輸入韓國城市（首爾、釜山、濟州等）時，系統會自動分流至 Kakao Mobility 估算車程、過路費與計程車預估車資。</blockquote>
             </div>
           </article>
@@ -1550,14 +1510,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
       <div class="composer-shell">
         <div class="composer-inner">
-          <div id="voice-banner" class="voice-banner" aria-live="polite">
-            <span style="display:inline-flex;align-items:center;gap:8px;">
-              <span class="wave-bars" aria-hidden="true"><span></span><span></span><span></span></span>
-              正在聆聽繁體中文語音…
-            </span>
-            <button type="button" class="voice-stop-btn" onclick="toggleVoiceInput()">停止並確認</button>
-          </div>
-
           <div class="quick-wrap">
             <div class="quick-bar">
               <button class="chip" type="button" onclick="fillPrompt('請推薦這趟行程周邊高評分的在地美食與景點')">周邊高評分美食</button>
@@ -1568,11 +1520,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
 
           <div class="input-box">
-            <textarea id="query" rows="1" placeholder="輸入旅遊需求，或點右側語音輸入（Enter 送出）..."></textarea>
-            <button id="voice-btn" class="voice-btn" type="button" onclick="toggleVoiceInput()" title="語音輸入（繁體中文）" aria-label="語音輸入">
-              <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
-              <span class="voice-label">語音輸入</span>
-            </button>
+            <textarea id="query" rows="1" placeholder="輸入旅遊需求或追問（Enter 送出，Shift+Enter 換行）..."></textarea>
             <button id="send-btn" class="send" type="button" onclick="sendChat()">送出</button>
           </div>
         </div>
@@ -1809,64 +1757,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
     }
 
-    // 語音輸入（Web Speech API，支援繁體中文即時辨識與動態波形列）
-    let recognition = null;
-    let isRecording = false;
-    let voiceBaseText = "";
-
-    function initSpeechRecognition() {
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRec) return null;
-      const rec = new SpeechRec();
-      rec.lang = "zh-TW";
-      rec.interimResults = true;
-      rec.continuous = false;
-
-      rec.onstart = () => {
-        isRecording = true;
-        voiceBaseText = queryInput.value.trim();
-        document.getElementById("voice-btn").classList.add("recording");
-        document.getElementById("voice-banner").classList.add("show");
-      };
-      rec.onresult = (event) => {
-        let transcript = "";
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
-        }
-        const prefix = voiceBaseText ? voiceBaseText + " " : "";
-        queryInput.value = (prefix + transcript).trim();
-        autoResizeTextarea();
-      };
-      rec.onerror = (event) => {
-        if (event.error === "not-allowed") showToast("請於瀏覽器設定允許麥克風權限");
-        else if (event.error !== "no-speech") showToast("語音辨識發生錯誤：" + event.error);
-      };
-      rec.onend = () => {
-        isRecording = false;
-        document.getElementById("voice-btn").classList.remove("recording");
-        document.getElementById("voice-banner").classList.remove("show");
-        queryInput.focus();
-      };
-      return rec;
-    }
-
-    function toggleVoiceInput() {
-      if (!recognition) recognition = initSpeechRecognition();
-      if (!recognition) {
-        showToast("此瀏覽器不支援語音輸入，建議使用 Chrome、Edge 或 Safari");
-        return;
-      }
-      if (isRecording) {
-        recognition.stop();
-      } else {
-        try {
-          recognition.start();
-        } catch (_) {
-          showToast("無法啟動麥克風，請稍後再試");
-        }
-      }
-    }
-
     window.addEventListener("DOMContentLoaded", async () => {
       if (localStorage.getItem("voyage_theme") === "dark") {
         document.documentElement.setAttribute("data-theme", "dark");
@@ -2013,7 +1903,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function sendChat() {
-      if (isRecording && recognition) recognition.stop();
       const text = queryInput.value.trim();
       if (!text) return;
       queryInput.value = "";
@@ -2217,7 +2106,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       card.className = "msg bot";
       card.innerHTML =
         '<div class="card-meta-bar"><span class="concierge-tag">✦ VOYAGE AI 專屬旅遊顧問提案</span><span style="font-size:11.5px;color:var(--ink-subtle);">已重置</span></div>' +
-        '<div class="bot-body"><p>已清除先前行程記憶！請填寫條件面板，或直接點擊語音輸入說出您的新旅程。</p></div>';
+        '<div class="bot-body"><p>已清除先前行程記憶！請填寫條件面板，或在下方對話框輸入您的新旅程需求。</p></div>';
       chatStream.appendChild(card);
       showToast("已建立新行程對話");
     }
