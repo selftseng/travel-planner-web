@@ -29,7 +29,8 @@ import subprocess
 import threading
 import time
 from collections import defaultdict
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any, Optional, Tuple
 
@@ -65,7 +66,7 @@ IS_CLOUD_ENV = bool(
 )
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 GEMINI_ESTIMATE_MODEL = os.environ.get("GEMINI_ESTIMATE_MODEL", "gemini-3.5-flash-lite").strip()
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
 KAKAO_REST_API_KEY = os.environ.get("KAKAO_REST_API_KEY", "").strip()
@@ -574,7 +575,7 @@ def search_flights_fli(
         return {"source": "fli_mcp", "error": "環境未安裝 fli-mcp，請改以市場參考票價預估。"}
 
     t0 = time.monotonic()
-    deadline = t0 + 18.0
+    deadline = t0 + 12.0
     proc: Optional[subprocess.Popen] = None
 
     def _read_rpc_reply(expected_id: int) -> Optional[dict[str, Any]]:
@@ -994,12 +995,113 @@ def _run_sync_fallback_plan(
     return (resp.text or "").strip()
 
 
+_ORIGIN_IATA_MAP = {"台北": "TPE", "台中": "RMQ", "高雄": "KHH"}
+_DEST_IATA_HINTS = (
+    (("首爾", "明洞", "弘大", "江南", "仁川", "seoul", "myeongdong", "icn"), "ICN"),
+    (("釜山", "海雲台", "西面", "busan", "pus"), "PUS"),
+    (("濟州", "jeju", "cju"), "CJU"),
+    (("東京", "新宿", "上野", "澀谷", "銀座", "tokyo", "nrt"), "NRT"),
+    (("大阪", "京都", "心齋橋", "難波", "osaka", "kyoto", "kix"), "KIX"),
+    (("沖繩", "那霸", "okinawa", "oka"), "OKA"),
+    (("福岡", "博多", "fukuoka", "fuk"), "FUK"),
+    (("札幌", "北海道", "sapporo", "cts"), "CTS"),
+    (("曼谷", "bangkok", "bkk"), "BKK"),
+    (("新加坡", "singapore", "sin"), "SIN"),
+    (("香港", "hong kong", "hkg"), "HKG"),
+)
+
+
+def _guess_dest_iata(dest: str) -> str:
+    lowered = (dest or "").lower()
+    for keywords, code in _DEST_IATA_HINTS:
+        if any(k in lowered for k in keywords):
+            return code
+    return ""
+
+
+def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> dict[str, Any]:
+    """
+    在呼叫 Gemini 前先用 ThreadPoolExecutor 並行抓取 trivago MCP 與 Fli MCP 即時資料，
+    省去 Gemini 多輪思考決策工具的等待時間（總抓取時間壓縮至 8～12 秒）。
+    """
+    meta = trip_meta or {}
+    dest = str(meta.get("dest", "")).strip()
+    if not dest or mode not in {"initial_form", "recalc_hotel"}:
+        return {}
+
+    origin_name = str(meta.get("origin", "台北")).strip() or "台北"
+    origin_iata = _ORIGIN_IATA_MAP.get(origin_name, "TPE")
+    dest_iata = _guess_dest_iata(dest)
+    checkin = str(meta.get("checkin", "")).strip()
+    checkout = str(meta.get("checkout", "")).strip()
+    try:
+        adults = max(1, min(int(meta.get("adults") or 2), 12))
+    except ValueError:
+        adults = 2
+    try:
+        days_num = max(2, min(int(meta.get("days") or 5), 30))
+    except ValueError:
+        days_num = 5
+
+    # 若未填確切日期，以 30 天後作為參考查詢區間
+    if not checkin:
+        d_in = datetime.now().date() + timedelta(days=30)
+        checkin = d_in.strftime("%Y-%m-%d")
+    if not checkout:
+        try:
+            d_in = datetime.strptime(checkin, "%Y-%m-%d").date()
+            checkout = (d_in + timedelta(days=max(1, days_num - 1))).strftime("%Y-%m-%d")
+        except ValueError:
+            checkout = ""
+
+    results: dict[str, Any] = {}
+    t0 = time.monotonic()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fut_hotel = pool.submit(search_hotels_trivago, dest, checkin, checkout, adults, 1) if checkout else None
+        fut_flight = (
+            pool.submit(search_flights_fli, origin_iata, dest_iata, checkin, checkout, adults)
+            if (mode == "initial_form" and dest_iata and checkin)
+            else None
+        )
+        if fut_hotel is not None:
+            try:
+                results["trivago_live_hotels"] = fut_hotel.result(timeout=16)
+            except Exception as exc:
+                results["trivago_live_hotels"] = {"error": str(exc)}
+        if fut_flight is not None:
+            try:
+                results["fli_live_flights"] = fut_flight.result(timeout=14)
+            except Exception as exc:
+                results["fli_live_flights"] = {"error": str(exc)}
+
+    logger.info("並行預抓 MCP 完成（keys=%s，總耗時=%.1fs）。", list(results.keys()), time.monotonic() - t0)
+    return results
+
+
+def _call_with_503_retry(fn):
+    """遇到 Google API 短暫 503 高流量時自動等待 1.5 秒重試一次。"""
+    try:
+        return fn()
+    except Exception as exc:
+        if "503" in str(exc) or "UNAVAILABLE" in str(exc):
+            logger.warning("偵測到 Gemini 503 高流量，1.5 秒後自動重試一次...")
+            time.sleep(1.5)
+            return fn()
+        raise
+
+
 def run_travel_agent(
     history: list[dict[str, str]],
     static_mode_instruction: str,
     effective_user_query: str,
+    mode: str = "chat",
+    trip_meta: Optional[dict[str, str]] = None,
 ) -> str:
-    """同步執行 Gemini 旅遊顧問，掛載具嚴格逾時保護的 Fli／trivago MCP 與 Google／Kakao 交通工具。"""
+    """
+    高速同步執行 Gemini 旅遊顧問：
+    - 結構化表單／重算住宿模式：先並行預抓 trivago + Fli 即時資料，再單次呼叫 Gemini（總耗時約 12～18 秒）。
+    - 自由追問模式：掛載工具由 Gemini 按需呼叫。
+    """
     if client is None:
         raise RuntimeError("GEMINI_API_KEY 未設定")
 
@@ -1009,32 +1111,51 @@ def run_travel_agent(
     ]
 
     t_start = time.monotonic()
-    tools_list: list[Any] = [
-        search_flights_fli,
-        search_hotels_trivago,
-        get_place_location,
-        get_smart_transit_route,
-    ]
+    prefetched = _prefetch_live_mcp_data(trip_meta, mode)
+    final_prompt = effective_user_query
+    if prefetched:
+        final_prompt = (
+            f"{effective_user_query}\n\n"
+            f"---\n"
+            f"【系統已即時預抓之外部 MCP 資料（請優先採用其中真實飯店／航班與連結，不必重複呼叫同工具）】\n"
+            f"```json\n{json.dumps(prefetched, ensure_ascii=False)}\n```"
+        )
+
+    # 若已預抓完 trivago/Fli，主呼叫改為單次快速生成（僅保留交通／景點工具供需要時呼叫）
+    tools_list: list[Any] = (
+        [get_place_location, get_smart_transit_route]
+        if prefetched
+        else [search_flights_fli, search_hotels_trivago, get_place_location, get_smart_transit_route]
+    )
     gen_config_kwargs: dict[str, Any] = {
         "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
         "temperature": 0.3,
         "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
         "tools": tools_list,
         "automatic_function_calling": types.AutomaticFunctionCallingConfig(
-            maximum_remote_calls=5
+            maximum_remote_calls=3
         ),
     }
     tc = _build_thinking_config(GEMINI_THINKING_LEVEL)
     if tc is not None:
         gen_config_kwargs["thinking_config"] = tc
 
-    logger.info("開始同步呼叫 Gemini（模型=%s，工具數=%d）", GEMINI_MODEL, len(tools_list))
-    chat = client.chats.create(
-        model=GEMINI_MODEL,
-        history=formatted_history,
-        config=types.GenerateContentConfig(**gen_config_kwargs),
+    logger.info(
+        "開始呼叫 Gemini（模型=%s，已預抓=%s，已耗時=%.1fs）",
+        GEMINI_MODEL,
+        list(prefetched.keys()),
+        time.monotonic() - t_start,
     )
-    response = chat.send_message(effective_user_query)
+
+    def _invoke():
+        chat = client.chats.create(
+            model=GEMINI_MODEL,
+            history=formatted_history,
+            config=types.GenerateContentConfig(**gen_config_kwargs),
+        )
+        return chat.send_message(final_prompt)
+
+    response = _call_with_503_retry(_invoke)
     logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
     return (response.text or "").strip()
 
@@ -2539,10 +2660,12 @@ def estimate_budget():
         est_tc = _build_thinking_config("MINIMAL")
         if est_tc is not None:
             est_kwargs["thinking_config"] = est_tc
-        resp = client.models.generate_content(
-            model=GEMINI_ESTIMATE_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(**est_kwargs),
+        resp = _call_with_503_retry(
+            lambda: client.models.generate_content(
+                model=GEMINI_ESTIMATE_MODEL,
+                contents=prompt,
+                config=types.GenerateContentConfig(**est_kwargs),
+            )
         )
         parsed = json.loads((resp.text or "{}").strip())
         flight_est = int(parsed.get("flight_est_twd", 0) or 0)
@@ -2622,7 +2745,13 @@ def ask():
         )
 
     try:
-        answer = run_travel_agent(history, static_mode_instruction, effective_user_query)
+        answer = run_travel_agent(
+            history,
+            static_mode_instruction,
+            effective_user_query,
+            mode=mode,
+            trip_meta=trip_meta,
+        )
         updated_history = _normalize_history(
             [*history, {"role": "user", "text": user_query}, {"role": "model", "text": answer}]
         )
