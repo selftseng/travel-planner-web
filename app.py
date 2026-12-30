@@ -91,8 +91,10 @@ AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "70"))
 MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "8"))
 GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "LOW").strip().upper()
 GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "8192"))
-MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "6"))
-MAX_HISTORY_ITEM_CHARS = int(os.environ.get("MAX_HISTORY_ITEM_CHARS", "4000"))
+MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "12"))
+MAX_HISTORY_ITEM_CHARS = int(os.environ.get("MAX_HISTORY_ITEM_CHARS", "18000"))
+CHAT_CONTEXT_TURNS = int(os.environ.get("CHAT_CONTEXT_TURNS", "6"))
+CHAT_CONTEXT_ITEM_CHARS = int(os.environ.get("CHAT_CONTEXT_ITEM_CHARS", "6000"))
 LOGIN_MAX_FAILS = int(os.environ.get("LOGIN_MAX_FAILS", "8"))
 LOGIN_WINDOW_SEC = int(os.environ.get("LOGIN_WINDOW_SEC", "300"))
 ASK_RATE_LIMIT = int(os.environ.get("ASK_RATE_LIMIT", "10"))
@@ -107,8 +109,8 @@ KAKAO_LOCAL_KEYWORD_URL = "https://dapi.kakao.com/v2/local/search/keyword.json"
 if IS_CLOUD_ENV or os.environ.get("TRUST_PROXY", "false").lower() in {"1", "true", "yes"}:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # type: ignore[assignment]
 
-# 單次請求大小上限（512 KB，防範超大 payload DoS）
-app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_CONTENT_LENGTH", str(512 * 1024)))
+# 單次請求大小上限（1 MB，容納多輪完整旅遊規劃資料供 PDF 彙整，同時防範超大 payload DoS）
+app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_CONTENT_LENGTH", str(1024 * 1024)))
 
 # Session 與 Cookie 安全設定（雲端環境預設 Secure=True，本機 HTTP 預設 False 以利開箱測試）
 _env_secret = os.environ.get("FLASK_SECRET_KEY") or os.environ.get("SECRET_KEY")
@@ -1642,8 +1644,11 @@ def run_travel_agent(
         raise RuntimeError("GEMINI_API_KEY 未設定")
 
     formatted_history = [
-        types.Content(role=item["role"], parts=[types.Part.from_text(text=item["text"])])
-        for item in history[-(MAX_HISTORY_TURNS * 2) :]
+        types.Content(
+            role=item["role"],
+            parts=[types.Part.from_text(text=item["text"][:CHAT_CONTEXT_ITEM_CHARS])],
+        )
+        for item in history[-(CHAT_CONTEXT_TURNS * 2) :]
     ]
 
     t_start = time.monotonic()
@@ -3667,38 +3672,50 @@ def compile_plan():
     if not history:
         return jsonify({"error": "尚未有任何查詢紀錄可供彙整。"}), 400
 
-    # 將歷史對話整理為素材（移除 flights_json 區塊）
+    # 將所有歷史對話依輪次完整整理為素材（僅移除純按鈕用 flights_json／裸陣列，不截斷任何正文與連結）
     source_blocks = []
+    turn_idx = 0
     for item in history:
-        cleaned = re.sub(r"```(?:flights_json|json)[\s\S]*?```", "", item["text"], flags=re.IGNORECASE).strip()
-        if cleaned:
-            label = "使用者需求" if item["role"] == "user" else "顧問已查詢資料"
-            source_blocks.append(f"### {label}\n{cleaned}")
+        cleaned = re.sub(r"```(?:flights_json|json)[\s\S]*?```", "", item["text"], flags=re.IGNORECASE)
+        cleaned = re.sub(r'\[\s*\{\s*"label"\s*:[\s\S]*?\}\s*\]\s*$', "", cleaned).strip()
+        if not cleaned:
+            continue
+        if item["role"] == "user":
+            turn_idx += 1
+            source_blocks.append(f"### 第 {turn_idx} 輪｜使用者提問與需求\n{cleaned}")
+        else:
+            source_blocks.append(f"### 第 {max(turn_idx, 1)} 輪｜顧問完整查詢回覆\n{cleaned}")
     merged_source = "\n\n---\n\n".join(source_blocks)
 
     compile_prompt = (
-        "請你扮演專業旅遊編輯，將下方使用者與顧問在本次會話中**所有已查詢過的真實資料**，"
-        "去蕪存菁、整合去重，編輯成一份可直接匯出為 PDF 的**完整正式旅遊計畫書**（繁體中文、台灣常用術語）。\n\n"
-        "【必須嚴格遵守的編輯規則】\n"
-        "1. **完整保留所有超連結**：原文中所有機票訂購連結、trivago 飯店預訂連結、Kakao Map／Google Maps 路線連結、"
-        "以及每個景點與美食的部落格／官網／Google 店家地圖連結，**全部必須以 Markdown 超連結 `[顯示文字](原始網址)` 方式保留在對應文字上**，絕對不可刪掉連結、不可把連結改成純網址文字、也不可編造新網址。\n"
-        "2. **以最新確認內容為主**：若使用者後續有確認特定航班、重算住宿、調整美食或雨天備案，請直接整合進最終版本，不要保留被取代的舊方案。\n"
-        "3. **結構清楚完整**：\n"
-        "   - `## 一、旅程總覽與預算試算`\n"
-        "   - `## 二、來回航班與訂購資訊`（表格＋訂購連結）\n"
-        "   - `## 三、精選住宿與預訂連結`（表格＋每間飯店預訂連結）\n"
-        "   - `## 四、機場接駁與當地智慧交通攻略`（含真實車程、車資與 Kakao Map／Google Maps 路線連結）\n"
-        "   - `## 五、每日完整行程規劃（Day 1 ～ 最後一天）`（每個景點與美食名稱皆保留超連結）\n"
-        "   - `## 六、行前提醒與備案`\n"
-        "4. 不要輸出任何 JSON 區塊或對話式寒暄語，直接輸出計畫書正文。\n\n"
+        "請你扮演專業精品旅遊編輯，將下方使用者與顧問在本次會話中**每一輪所有提問與完整回覆**，"
+        "系統化整合並編輯成一份可直接匯出為 PDF 的**完整正式旅遊計畫書**（繁體中文、台灣常用術語）。\n\n"
+        "【必須嚴格遵守的編輯與完整性規則】\n"
+        "1. **完整涵蓋本次所有查詢與追問內容（嚴禁遺漏或過度精簡）**：\n"
+        "   - 必須仔細逐輪檢視下方第 1 輪至最後一輪的所有對話素材，將所有已查出的航班、住宿、預算、交通路線、每日景點行程、"
+        "以及使用者後續追問的所有主題（例如周邊高評分美食清單、機場到飯店詳細交通、室內雨天備案、特定景點調整、購物／行前建議等）**全部完整收錄並融合進對應章節**，不可漏掉任何一輪的查詢成果。\n"
+        "2. **以最新確認方案為主，保留完整細節**：\n"
+        "   - 若使用者後續有確認特定來回航班並重算住宿，則航班與住宿章節以最新確認的航班與重算後的精選飯店為主，並清楚列出總預算扣除機票後的剩餘住宿預算試算；若尚未選定單一航班，則完整保留所有推薦航班與飯店比較表。\n"
+        "3. **完整保留所有超連結（不得遺失任何一個連結）**：\n"
+        "   - 原文中所有機票訂購連結、trivago 飯店預訂連結、Kakao Map／Google Maps 路線連結、"
+        "以及每個景點與美食的部落格／網紅文章／官網／Google 店家地圖連結，**全部必須以 Markdown 超連結 `[顯示文字](原始網址)` 方式保留在對應文字上**，絕對不可刪掉連結、不可改為純網址文字、也不可編造未出現的網址。\n"
+        "4. **結構清楚完整，適合 A4 PDF 閱讀**：\n"
+        "   - `## 一、旅程總覽與總預算試算`（含出發地、目的地、日期天數、人數、總預算與機加酒費用明細）\n"
+        "   - `## 二、來回航班與訂購資訊`（完整表格＋航班時間／票價＋訂購超連結）\n"
+        "   - `## 三、精選住宿與預訂連結`（完整表格＋每晚／總價／評分／特色＋每間飯店預訂超連結）\n"
+        "   - `## 四、機場接駁與當地智慧交通攻略`（完整保留真實車程、距離、計程車／大眾運輸車資比較與 Kakao Map／Google Maps 路線連結）\n"
+        "   - `## 五、每日完整行程規劃（Day 1 ～ 最後一天）`（完整呈現每天上午／午餐／下午／晚餐／夜間動線、交通銜接與停留建議，每個景點與美食名稱皆保留超連結）\n"
+        "   - `## 六、精選在地美食與追問推薦清單`（若本次有追問周邊美食、咖啡廳、必買或特色景點，請於此完整彙整並保留連結；若已融入每日行程亦可在此提供總覽表）\n"
+        "   - `## 七、雨天備案與行前貼心提醒`（完整收錄追問過的室內雨天備案與行前注意事項）\n"
+        "5. 不要輸出任何 JSON 區塊、系統提示或寒暄語，直接輸出正式旅遊計畫書正文。\n\n"
         f"【表單條件摘要】\n{json.dumps(trip_meta, ensure_ascii=False)}\n\n"
-        f"【本次已查詢之完整對話素材】\n{merged_source}"
+        f"【本次會話所有輪次之完整提問與回覆素材（共 {turn_idx} 輪）】\n{merged_source}"
     )
 
     try:
         kwargs: dict[str, Any] = {
             "temperature": 0.2,
-            "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
+            "max_output_tokens": max(GEMINI_MAX_OUTPUT_TOKENS, 16384),
         }
         tc = _build_thinking_config("LOW")
         if tc is not None:
