@@ -3271,7 +3271,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         sheet.querySelector(".pdf-sheet-body").innerHTML = safeHtml;
 
         document.getElementById("pdf-overlay").classList.add("open");
-        showToast("已產生完整旅遊計畫預覽，可點「分享／傳 LINE (PDF)」直接傳送檔案！");
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+        const shareBtnEl = document.getElementById("pdf-share-btn");
+        if (shareBtnEl) {
+          shareBtnEl.textContent = isMobile ? "📤 分享／傳 LINE (PDF)" : "📥 下載 PDF 檔案";
+        }
+        showToast(isMobile
+          ? "已產生預覽，可點「分享／傳 LINE (PDF)」直接傳送檔案！"
+          : "已產生預覽，可點「下載 PDF 檔案」直接儲存！");
       } catch (err) {
         showToast("彙整 PDF 失敗：" + (err?.message || "請稍後再試"));
       } finally {
@@ -3311,8 +3318,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const pdfBlob = await window.html2pdf().set(opt).from(sheet).outputPdf("blob");
         const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
 
-        // 手機（iOS Safari / Android Chrome）支援原生檔案分享，可直接點選 LINE 傳送 PDF
-        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        // 僅於手機／平板使用原生系統分享（可直接選 LINE 傳送 PDF）；桌機一律直接下載 PDF 檔案
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+        if (isMobile && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
           await navigator.share({
             files: [pdfFile],
             title: `${dest} 完整旅遊計畫`,
@@ -3320,7 +3328,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           });
           showToast("已開啟系統分享選單");
         } else {
-          // 桌機或不支援原生檔案分享之瀏覽器：直接下載 PDF 檔案
           const url = URL.createObjectURL(pdfBlob);
           const a = document.createElement("a");
           a.href = url;
@@ -3329,7 +3336,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           a.click();
           a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 5000);
-          showToast("已下載 PDF 檔案，可直接拖曳傳送至 LINE！");
+          showToast("已下載完整旅遊計畫 PDF 檔案！");
         }
       } catch (err) {
         if (err && err.name === "AbortError") return;
@@ -3337,8 +3344,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         window.print();
       } finally {
         if (shareBtn) {
+          const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
           shareBtn.disabled = false;
-          shareBtn.textContent = "📤 分享／傳 LINE (PDF)";
+          shareBtn.textContent = isMobile ? "📤 分享／傳 LINE (PDF)" : "📥 下載 PDF 檔案";
         }
       }
     }
