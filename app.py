@@ -2542,11 +2542,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 
   {% if require_password %}
-  <div id="login-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="login-title">
+  <div id="login-modal" class="modal-backdrop open" role="dialog" aria-modal="true" aria-labelledby="login-title">
     <div class="modal-card">
       <div class="dossier-kicker">PRIVATE ACCESS</div>
       <h2 id="login-title">驗證存取密碼</h2>
-      <p>登入後將以安全 Session Cookie 維持狀態，後續查詢不再重複傳送密碼。</p>
+      <p>每次重新整理頁面或閒置超過 20 分鐘，系統皆會要求重新輸入存取密碼。</p>
       <input id="login-password" type="password" placeholder="請輸入存取密碼" autocomplete="current-password">
       <div id="login-error" class="modal-error"></div>
       <button class="btn-primary" style="width:100%;" type="button" onclick="submitLogin()">進入系統</button>
@@ -2856,6 +2856,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     ["click", "keydown", "input", "touchstart", "scroll"].forEach((evt) => {
       window.addEventListener(evt, resetIdleTimer, { passive: true });
+    });
+
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted && REQUIRE_PASSWORD) {
+        window.location.reload();
+      }
     });
 
     function setAuthUI(authenticated) {
@@ -3427,6 +3433,9 @@ def handle_payload_too_large(_err):
 
 @app.route("/", methods=["GET"])
 def index():
+    # 每次載入或重新整理頁面時強制清除舊 Session，要求重新輸入 APP_ACCESS_PASSWORD
+    if APP_ACCESS_PASSWORD or AUTH_LOCKED_NO_PASSWORD:
+        session.clear()
     csrf_token = _ensure_csrf_token()
     resp = app.make_response(
         render_template_string(
@@ -3436,6 +3445,8 @@ def index():
             idle_timeout_ms=IDLE_TIMEOUT_SEC * 1000,
         )
     )
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
