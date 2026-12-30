@@ -2199,7 +2199,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); width: 100%; }
     }
 
-    /* 手機版（< 768px）：全畫面適配（下拉條件抽屜＋主閱讀區＋底部輸入列） */
+    /* 手機版（< 768px）：全畫面精準適配（下拉條件面板一屏完整呈現免捲動＋主閱讀區） */
     @media (max-width: 767px) {
       header { padding: 8px 12px; gap: 6px; min-height: 46px; }
       .brand-group { gap: 8px; flex: 1; min-width: 0; }
@@ -2209,20 +2209,42 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .header-actions { gap: 4px; }
       .nav-btn .btn-label { display: none; }
       .nav-btn { padding: 6px; min-width: 34px; height: 34px; justify-content: center; }
-      .mobile-summary-bar { padding: 9px 12px; gap: 8px; min-height: 40px; }
+      .mobile-summary-bar { padding: 8px 12px; gap: 8px; min-height: 38px; }
       .summary-text { font-size: 12.5px; }
+
       .sidebar {
-        height: calc(100dvh - 86px);
-        max-height: calc(100dvh - 86px);
+        top: 0; left: 0; right: 0; bottom: 0;
+        height: 100%;
+        max-height: 100%;
         border-radius: 0;
-        padding: 14px 14px calc(22px + env(safe-area-inset-bottom));
-        gap: 10px;
+        padding: 10px 14px calc(14px + env(safe-area-inset-bottom));
+        gap: 8px;
+        justify-content: flex-start;
         -webkit-overflow-scrolling: touch;
       }
       .sidebar > * { max-width: 100%; }
-      .field input, .field select { width: 100%; min-width: 0; max-width: 100%; display: block; }
-      .budget-preview { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .sidebar .dossier-kicker,
+      .sidebar .sidebar-note,
+      .sidebar .feature-pills { display: none; }
+      .sidebar-head h2 { font-size: 16px; }
+      .form-section-label { font-size: 10.5px; padding-bottom: 2px; }
+      .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+      .field { gap: 3px; }
+      .field label { font-size: 11px; }
+      .field input, .field select {
+        width: 100%; min-width: 0; max-width: 100%; display: block;
+        padding: 7px 8px; height: 40px; font-size: 16px;
+        -webkit-appearance: none; appearance: none;
+      }
+      .budget-preview {
+        flex-direction: column; align-items: flex-start; gap: 2px;
+        padding: 8px 10px; font-size: 12px;
+      }
       .budget-preview strong { text-align: left; }
+      .form-actions { margin-top: auto; gap: 8px; padding-top: 4px; }
+      .btn-primary { min-height: 44px; padding: 10px 16px; }
+      .btn-secondary { min-height: 40px; padding: 8px 14px; }
+
       #chat-box { padding: 12px 10px 10px; }
       .msg.bot { padding: 14px 14px; border-radius: 14px; }
       .msg.user { max-width: 92%; font-size: 13.5px; padding: 10px 13px; }
@@ -2235,11 +2257,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .composer-shell { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
       .input-box { border-radius: 18px; padding: 5px 6px 5px 12px; gap: 6px; }
       button.send { height: 42px; padding: 0 16px; font-size: 13px; }
-    }
-
-    /* 超窄螢幕手機（< 420px）：表單日期改單欄，避免 iOS 日期選擇器撐爆寬度 */
-    @media (max-width: 420px) {
-      .form-grid { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
