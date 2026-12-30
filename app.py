@@ -17,8 +17,6 @@ AI 旅遊比價與動線規劃師（融合優化版）
 
 from __future__ import annotations
 
-import asyncio
-import atexit
 import hashlib
 import hmac
 import json
@@ -27,10 +25,10 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 from collections import defaultdict
-from contextlib import AsyncExitStack
 from datetime import datetime
 from functools import wraps
 from typing import Any, Optional, Tuple
@@ -39,14 +37,6 @@ import requests
 from flask import Flask, jsonify, render_template_string, request, session
 from google import genai
 from google.genai import types
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
-
-# 相容新版 (streamable_http_client) 與舊版 (streamablehttp_client) mcp Python SDK
-try:
-    from mcp.client.streamable_http import streamable_http_client as _streamable_http_client
-except ImportError:
-    from mcp.client.streamable_http import streamablehttp_client as _streamable_http_client
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # 選用載入 .env（本機開發友善；未安裝 python-dotenv 時亦不影響啟動）
@@ -476,93 +466,241 @@ def get_smart_transit_route(
 
 
 # ==========================================
-# 3. 非同步執行器與安全 MCP 連線管理（防 anyio 跨 Task 死鎖＋連線逾時降級）
+# 3. 同步高速 MCP 工具（trivago HTTP JSON-RPC + Fli STDIO 嚴格逾時保護）
 # ==========================================
-class AsyncRunner:
-    """於單一背景執行緒維持 asyncio Event Loop，逾時時主動取消協程避免卡死。"""
-
-    def __init__(self) -> None:
-        self._loop = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._run_loop, name="mcp-event-loop", daemon=True)
-        self._thread.start()
-        self._last_mcp_status: dict[str, bool] = {"fli_ready": False, "trivago_ready": False}
-
-    def _run_loop(self) -> None:
-        asyncio.set_event_loop(self._loop)
-        self._loop.run_forever()
-
-    def set_mcp_status(self, fli_ready: bool, trivago_ready: bool) -> None:
-        self._last_mcp_status = {"fli_ready": fli_ready, "trivago_ready": trivago_ready}
-
-    def run(self, coro: Any, timeout: float) -> Any:
-        """提交協程至背景事件迴圈；若逾時則取消該 Future，避免殘留任務阻塞。"""
-        future = asyncio.run_coroutine_threadsafe(coro, self._loop)
-        try:
-            return future.result(timeout=timeout)
-        except TimeoutError:
-            future.cancel()
-            raise
-
-    def status(self) -> dict[str, bool]:
-        return dict(self._last_mcp_status)
-
-    def close(self) -> None:
-        try:
-            if self._loop.is_running():
-                self._loop.call_soon_threadsafe(self._loop.stop)
-        except Exception:
-            pass
+_MCP_LAST_STATUS: dict[str, bool] = {"fli_ok": False, "trivago_ok": False}
 
 
-mcp_pool = AsyncRunner()
-atexit.register(mcp_pool.close)
-
-
-async def _try_open_fli_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
-    """在同一個 Task 內使用 asyncio.timeout 建立 Fli MCP (STDIO) 連線，避免 anyio 跨 Task 錯誤。"""
-    if not shutil.which("fli-mcp"):
-        logger.warning("找不到 fli-mcp 執行檔，略過 Fli MCP。")
-        return None
+def search_hotels_trivago(
+    query: str,
+    arrival: str,
+    departure: str,
+    adults: int = 2,
+    rooms: int = 1,
+) -> dict[str, Any]:
+    """
+    透過 trivago MCP（https://mcp.trivago.com/mcp，免 API Key）即時比價飯店。
+    - query: 城市或商圈名稱（建議使用英文或中英並列，如 "Seoul Myeongdong"、"Tokyo Shinjuku"）
+    - arrival / departure: 入住與退房日期（YYYY-MM-DD）
+    """
     t0 = time.monotonic()
-    sub = AsyncExitStack()
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "trivago-accommodation-search",
+            "arguments": {
+                "query": query,
+                "arrival": arrival,
+                "departure": departure,
+                "adults": max(1, int(adults or 2)),
+                "rooms": max(1, int(rooms or 1)),
+                "currency": "TWD",
+                "country": "TW",
+                "language": "zh-Hant",
+            },
+        },
+    }
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json, text/event-stream",
+        "User-Agent": "travel-planner-web/1.0",
+    }
     try:
-        async with asyncio.timeout(MCP_CONNECT_TIMEOUT_SEC):
-            params = StdioServerParameters(command="fli-mcp", args=[])
-            read_s, write_s = await sub.enter_async_context(stdio_client(params))
-            sess = await sub.enter_async_context(ClientSession(read_s, write_s))
-            await sess.initialize()
-        await stack.enter_async_context(sub)
-        logger.info("Fli MCP 連線成功（%.1fs）。", time.monotonic() - t0)
-        return sess
+        res = http_session.post(TRIVAGO_MCP_URL, json=payload, headers=headers, timeout=15)
+        res.raise_for_status()
+        data = res.json()
+        raw_text = ""
+        for item in data.get("result", {}).get("content", []):
+            if isinstance(item, dict) and item.get("type") == "text":
+                raw_text += item.get("text", "")
+
+        # 擷取內嵌 JSON 的 output 飯店陣列並精簡欄位（去圖檔與雜訊，大幅省 Token 與加速）
+        hotels_summary: list[dict[str, Any]] = []
+        json_start = raw_text.find("{")
+        if json_start != -1:
+            try:
+                embedded = json.loads(raw_text[json_start:])
+                output_list = embedded.get("output") or []
+                if isinstance(output_list, list):
+                    for h in output_list[:6]:
+                        if not isinstance(h, dict):
+                            continue
+                        hotels_summary.append(
+                            {
+                                "name": h.get("name") or h.get("accommodationName"),
+                                "stars": h.get("rating") or h.get("hotelRating"),
+                                "review_score": h.get("reviewRating") or h.get("ratingValue"),
+                                "price_per_night": h.get("pricePerNight") or h.get("price"),
+                                "total_price": h.get("totalPrice") or h.get("stayPrice"),
+                                "url": h.get("url") or h.get("bookingUrl") or h.get("trivagoUrl"),
+                                "location": h.get("location") or h.get("address"),
+                            }
+                        )
+            except Exception:
+                pass
+
+        _MCP_LAST_STATUS["trivago_ok"] = True
+        logger.info(
+            "trivago MCP 查詢成功（query=%s，筆數=%d，耗時=%.1fs）。",
+            query,
+            len(hotels_summary),
+            time.monotonic() - t0,
+        )
+        if hotels_summary:
+            return {"source": "trivago_mcp", "query": query, "arrival": arrival, "departure": departure, "hotels": hotels_summary}
+        return {"source": "trivago_mcp", "raw": raw_text[:2800]}
     except Exception as exc:
-        logger.warning("Fli MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
-        try:
-            await asyncio.wait_for(sub.aclose(), timeout=2.0)
-        except Exception:
-            pass
-        return None
+        _MCP_LAST_STATUS["trivago_ok"] = False
+        logger.warning("trivago MCP 查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        return {"source": "trivago_mcp", "error": f"trivago 即時比價暫時失敗（{exc}），請改以市場參考房價預估。"}
 
 
-async def _try_open_trivago_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
-    """在同一個 Task 內使用 asyncio.timeout 建立 trivago MCP (Streamable HTTP) 連線，避免 anyio 跨 Task 錯誤。"""
+def search_flights_fli(
+    origin_airport: str,
+    destination_airport: str,
+    departure_date: str,
+    return_date: str = "",
+    adults: int = 1,
+) -> dict[str, Any]:
+    """
+    透過容器內 `fli-mcp`（STDIO JSON-RPC 2.0）即時查詢來回或單程機票，含 18 秒嚴格逾時保護。
+    - origin_airport / destination_airport: 3 碼 IATA 機場代碼（如 TPE、TSA、RMQ、KHH、ICN、NRT、KIX）
+    - departure_date / return_date: YYYY-MM-DD
+    """
+    executable = shutil.which("fli-mcp")
+    if not executable:
+        return {"source": "fli_mcp", "error": "環境未安裝 fli-mcp，請改以市場參考票價預估。"}
+
     t0 = time.monotonic()
-    sub = AsyncExitStack()
-    try:
-        async with asyncio.timeout(MCP_CONNECT_TIMEOUT_SEC):
-            streams = await sub.enter_async_context(_streamable_http_client(TRIVAGO_MCP_URL))
-            read_s, write_s = streams[0], streams[1]
-            sess = await sub.enter_async_context(ClientSession(read_s, write_s))
-            await sess.initialize()
-        await stack.enter_async_context(sub)
-        logger.info("trivago MCP 連線成功（%.1fs）。", time.monotonic() - t0)
-        return sess
-    except Exception as exc:
-        logger.warning("trivago MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
-        try:
-            await asyncio.wait_for(sub.aclose(), timeout=2.0)
-        except Exception:
-            pass
+    deadline = t0 + 18.0
+    proc: Optional[subprocess.Popen] = None
+
+    def _read_rpc_reply(expected_id: int) -> Optional[dict[str, Any]]:
+        assert proc is not None and proc.stdout is not None
+        import select
+
+        while time.monotonic() < deadline:
+            remaining = max(0.1, deadline - time.monotonic())
+            if os.name != "nt":
+                ready, _, _ = select.select([proc.stdout], [], [], min(1.0, remaining))
+                if not ready:
+                    if proc.poll() is not None:
+                        return None
+                    continue
+            line = proc.stdout.readline()
+            if not line:
+                if proc.poll() is not None:
+                    return None
+                time.sleep(0.05)
+                continue
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+                if isinstance(msg, dict) and msg.get("id") == expected_id:
+                    return msg
+            except json.JSONDecodeError:
+                continue
         return None
+
+    try:
+        proc = subprocess.Popen(
+            [executable],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        assert proc.stdin is not None
+
+        def _send(obj: dict[str, Any]) -> None:
+            assert proc is not None and proc.stdin is not None
+            proc.stdin.write(json.dumps(obj, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+
+        _send(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "travel-planner-web", "version": "1.0"},
+                },
+            }
+        )
+        if _read_rpc_reply(1) is None:
+            raise TimeoutError("fli-mcp initialize 逾時")
+
+        _send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        _send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        tools_msg = _read_rpc_reply(2)
+        if not tools_msg:
+            raise TimeoutError("fli-mcp tools/list 逾時")
+
+        tools = tools_msg.get("result", {}).get("tools", [])
+        if not tools:
+            return {"source": "fli_mcp", "error": "fli-mcp 未回傳可用工具"}
+
+        target = next((t for t in tools if "flight" in str(t.get("name", "")).lower()), tools[0])
+        tool_name = target["name"]
+        props = target.get("inputSchema", {}).get("properties", {})
+
+        cand: dict[str, Any] = {
+            "origin": origin_airport.upper(),
+            "departure_airport": origin_airport.upper(),
+            "from": origin_airport.upper(),
+            "destination": destination_airport.upper(),
+            "arrival_airport": destination_airport.upper(),
+            "to": destination_airport.upper(),
+            "departure_date": departure_date,
+            "date": departure_date,
+            "return_date": return_date or None,
+            "trip_type": "ROUND_TRIP" if return_date else "ONE_WAY",
+            "adults": max(1, int(adults or 1)),
+            "passengers": max(1, int(adults or 1)),
+        }
+        args = {k: cand[k] for k in props if k in cand and cand[k] is not None} if props else {
+            "origin": origin_airport.upper(),
+            "destination": destination_airport.upper(),
+            "departure_date": departure_date,
+            **({"return_date": return_date} if return_date else {}),
+        }
+
+        _send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": tool_name, "arguments": args}})
+        call_msg = _read_rpc_reply(3)
+        if not call_msg:
+            raise TimeoutError("fli-mcp tools/call 逾時")
+
+        _MCP_LAST_STATUS["fli_ok"] = True
+        raw_res = json.dumps(call_msg.get("result", call_msg), ensure_ascii=False)
+        logger.info(
+            "Fli MCP 查詢成功（%s->%s，耗時=%.1fs）。",
+            origin_airport.upper(),
+            destination_airport.upper(),
+            time.monotonic() - t0,
+        )
+        return {"source": "fli_mcp", "tool": tool_name, "result": raw_res[:3200]}
+    except Exception as exc:
+        _MCP_LAST_STATUS["fli_ok"] = False
+        logger.warning("Fli MCP 查詢失敗或逾時（%.1fs）：%s", time.monotonic() - t0, exc)
+        return {
+            "source": "fli_mcp",
+            "error": f"Fli 即時機票查詢逾時或失敗（{exc}），請改以市場合理參考票價預估並告知使用者。",
+        }
+    finally:
+        if proc is not None:
+            try:
+                proc.kill()
+                proc.wait(timeout=2)
+            except Exception:
+                pass
 
 
 # ==========================================
@@ -856,11 +994,12 @@ def _run_sync_fallback_plan(
     return (resp.text or "").strip()
 
 
-async def run_travel_agent(
+def run_travel_agent(
     history: list[dict[str, str]],
     static_mode_instruction: str,
     effective_user_query: str,
 ) -> str:
+    """同步執行 Gemini 旅遊顧問，掛載具嚴格逾時保護的 Fli／trivago MCP 與 Google／Kakao 交通工具。"""
     if client is None:
         raise RuntimeError("GEMINI_API_KEY 未設定")
 
@@ -870,10 +1009,17 @@ async def run_travel_agent(
     ]
 
     t_start = time.monotonic()
+    tools_list: list[Any] = [
+        search_flights_fli,
+        search_hotels_trivago,
+        get_place_location,
+        get_smart_transit_route,
+    ]
     gen_config_kwargs: dict[str, Any] = {
         "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
         "temperature": 0.3,
         "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
+        "tools": tools_list,
         "automatic_function_calling": types.AutomaticFunctionCallingConfig(
             maximum_remote_calls=5
         ),
@@ -882,41 +1028,15 @@ async def run_travel_agent(
     if tc is not None:
         gen_config_kwargs["thinking_config"] = tc
 
-    stack = AsyncExitStack()
-    try:
-        fli_sess = await _try_open_fli_mcp(stack)
-        tri_sess = await _try_open_trivago_mcp(stack)
-        mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
-
-        tools_list: list[Any] = [
-            *[s for s in (fli_sess, tri_sess) if s is not None],
-            get_place_location,
-            get_smart_transit_route,
-            get_local_transit_route,
-            get_korea_transit_route,
-        ]
-        logger.info(
-            "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
-            GEMINI_MODEL,
-            len(tools_list),
-            time.monotonic() - t_start,
-        )
-        chat = client.aio.chats.create(
-            model=GEMINI_MODEL,
-            history=formatted_history,
-            config=types.GenerateContentConfig(tools=tools_list, **gen_config_kwargs),
-        )
-        primary_budget = max(20.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 4.0)
-        async with asyncio.timeout(primary_budget):
-            response = await chat.send_message(effective_user_query)
-        logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-        return (response.text or "").strip()
-    finally:
-        # 嚴格限制清理最多 3 秒，絕不讓 MCP 關閉卡死整個請求
-        try:
-            await asyncio.wait_for(stack.aclose(), timeout=3.0)
-        except Exception:
-            pass
+    logger.info("開始同步呼叫 Gemini（模型=%s，工具數=%d）", GEMINI_MODEL, len(tools_list))
+    chat = client.chats.create(
+        model=GEMINI_MODEL,
+        history=formatted_history,
+        config=types.GenerateContentConfig(**gen_config_kwargs),
+    )
+    response = chat.send_message(effective_user_query)
+    logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
+    return (response.text or "").strip()
 
 
 # ==========================================
@@ -2273,7 +2393,7 @@ def health():
                 "kakao_mobility_configured": bool(KAKAO_REST_API_KEY),
                 "password_protected": bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
                 "fli_mcp_installed": bool(shutil.which("fli-mcp")),
-                "mcp_pool": mcp_pool.status(),
+                "mcp_last_status": dict(_MCP_LAST_STATUS),
             },
         }
     )
@@ -2490,15 +2610,7 @@ def ask():
         )
 
     try:
-        try:
-            answer = mcp_pool.run(
-                run_travel_agent(history, static_mode_instruction, effective_user_query),
-                timeout=AGENT_TIMEOUT_SEC,
-            )
-        except TimeoutError:
-            logger.warning("主 MCP 查詢超過 %ss 逾時，立即切換至同步快速降級備援。", AGENT_TIMEOUT_SEC)
-            answer = _run_sync_fallback_plan(history, static_mode_instruction, effective_user_query)
-
+        answer = run_travel_agent(history, static_mode_instruction, effective_user_query)
         updated_history = _normalize_history(
             [*history, {"role": "user", "text": user_query}, {"role": "model", "text": answer}]
         )
@@ -2510,8 +2622,21 @@ def ask():
             }
         )
     except Exception as exc:
-        logger.exception("Agent execution failed: %s", exc)
-        return jsonify({"error": "工具執行失敗，請稍後再試。"}), 500
+        logger.exception("Agent execution failed, trying fast fallback: %s", exc)
+        try:
+            answer = _run_sync_fallback_plan(history, static_mode_instruction, effective_user_query)
+            updated_history = _normalize_history(
+                [*history, {"role": "user", "text": user_query}, {"role": "model", "text": answer}]
+            )
+            return jsonify(
+                {
+                    "answer": answer,
+                    "history": updated_history,
+                    "history_sig": _sign_history(updated_history, sid),
+                }
+            )
+        except Exception:
+            return jsonify({"error": "工具執行失敗，請稍後再試。"}), 500
 
 
 if __name__ == "__main__":
