@@ -1468,11 +1468,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="form-grid">
         <div class="field">
           <label for="origin">出發地</label>
-          <input id="origin" value="台北" placeholder="台北 / TPE" oninput="updateLiveSummary()">
+          <input id="origin" value="台北" placeholder="台北 / TPE" oninput="onTripConditionChange()">
         </div>
         <div class="field">
           <label for="dest">目的地 / 景點</label>
-          <input id="dest" placeholder="例：首爾明洞、東京" oninput="updateLiveSummary()">
+          <input id="dest" placeholder="例：首爾明洞、東京" oninput="onTripConditionChange()">
         </div>
         <div class="field">
           <label for="checkin">去程日期</label>
@@ -1492,11 +1492,14 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="form-grid">
         <div class="field">
           <label for="adults">成人人數</label>
-          <input id="adults" type="number" min="1" max="12" value="2" oninput="updateLiveSummary()">
+          <input id="adults" type="number" min="1" max="12" value="2" oninput="onTripConditionChange()">
         </div>
         <div class="field">
-          <label for="total-budget">總預算 (TWD)</label>
-          <input id="total-budget" type="number" min="0" placeholder="機票＋住宿總預算（選填）" oninput="updateLiveSummary()">
+          <label for="total-budget" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>總預算 (TWD)</span>
+            <button type="button" id="ai-est-btn" onclick="requestAiBudgetEstimate(true)" style="background:none;border:none;color:var(--accent);font-size:11px;font-weight:700;cursor:pointer;padding:0;">✨ AI 預估</button>
+          </label>
+          <input id="total-budget" type="number" min="0" placeholder="選定地點與日期自動預估" oninput="onManualBudgetInput()">
         </div>
       </div>
 
@@ -1645,6 +1648,78 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     // 去程日期／預計天數 雙向連動回程日期
+    let budgetEstimateTimer = null;
+    let lastEstimateKey = "";
+    let lastAiBreakdown = "";
+    let isAuthenticatedClient = !REQUIRE_PASSWORD;
+
+    function onManualBudgetInput() {
+      const el = document.getElementById("total-budget");
+      if (el) el.dataset.autoFilled = el.value.trim() ? "false" : "true";
+      lastAiBreakdown = "";
+      updateLiveSummary();
+    }
+
+    function onTripConditionChange() {
+      updateLiveSummary();
+      scheduleAiBudgetEstimate();
+    }
+
+    function scheduleAiBudgetEstimate() {
+      clearTimeout(budgetEstimateTimer);
+      budgetEstimateTimer = setTimeout(() => requestAiBudgetEstimate(false), 750);
+    }
+
+    async function requestAiBudgetEstimate(forceOverwrite) {
+      if (!isAuthenticatedClient) return;
+      const m = getTripMeta();
+      const dest = (m.dest || "").trim();
+      const hasTime = Boolean(m.checkin || m.checkout || (parseInt(m.days, 10) >= 1));
+      if (!dest || !hasTime) {
+        if (forceOverwrite) showToast("請先填寫目的地與日期或天數");
+        return;
+      }
+
+      const budgetInput = document.getElementById("total-budget");
+      const hasManualVal = budgetInput && budgetInput.value.trim() !== "" && budgetInput.dataset.autoFilled === "false";
+      if (!forceOverwrite && hasManualVal) return;
+
+      const key = `${m.origin}|${dest}|${m.checkin}|${m.checkout}|${m.days}|${m.adults}`;
+      if (!forceOverwrite && key === lastEstimateKey) return;
+      lastEstimateKey = key;
+
+      const previewEl = document.getElementById("budget-preview-val");
+      const estBtn = document.getElementById("ai-est-btn");
+      if (previewEl) previewEl.textContent = "✨ AI 正在預估機票＋住宿參考總預算…";
+      if (estBtn) estBtn.disabled = true;
+
+      try {
+        const res = await fetch("/api/estimate-budget", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: JSON.stringify(m)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.estimated_total_twd) {
+          if (forceOverwrite) showToast(data.error || "暫時無法估算參考預算");
+          updateLiveSummary();
+          return;
+        }
+        if (budgetInput && (forceOverwrite || budgetInput.dataset.autoFilled !== "false" || !budgetInput.value.trim())) {
+          budgetInput.value = String(data.estimated_total_twd);
+          budgetInput.dataset.autoFilled = "true";
+          lastAiBreakdown = data.note || "";
+          if (forceOverwrite) showToast(`已套用 AI 預估參考總預算 NT$${Number(data.estimated_total_twd).toLocaleString("zh-TW")}`);
+        }
+        updateLiveSummary();
+      } catch (_) {
+        updateLiveSummary();
+      } finally {
+        if (estBtn) estBtn.disabled = false;
+      }
+    }
+
     function syncCheckoutFromDays() {
       const checkinVal = document.getElementById("checkin").value;
       const daysNum = parseInt(document.getElementById("days").value, 10);
@@ -1656,7 +1731,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const dd = String(d.getDate()).padStart(2, "0");
         document.getElementById("checkout").value = `${yyyy}-${mm}-${dd}`;
       }
-      updateLiveSummary();
+      onTripConditionChange();
     }
 
     function syncDaysFromDates() {
@@ -1670,7 +1745,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           document.getElementById("days").value = String(diff + 1);
         }
       }
-      updateLiveSummary();
+      onTripConditionChange();
     }
 
     // 即時更新：韓國分流徽章、手機/平板條件摘要列、側邊欄入住晚數與總預算試算
@@ -1715,17 +1790,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const previewEl = document.getElementById("budget-preview-val");
       if (previewEl) {
         if (daysNum > 0 && tb > 0) {
+          const breakdown = lastAiBreakdown ? `（${lastAiBreakdown}）` : "（選機票後自動扣算住宿上限）";
           previewEl.textContent = nights > 0
-            ? `${daysNum} 天 ${nights} 晚｜總預算 NT$${tb.toLocaleString("zh-TW")}（選機票後自動扣算住宿上限）`
+            ? `${daysNum} 天 ${nights} 晚｜參考總預算 NT$${tb.toLocaleString("zh-TW")}${breakdown}`
             : `1 天｜總預算 NT$${tb.toLocaleString("zh-TW")}`;
         } else if (daysNum > 0) {
           previewEl.textContent = nights > 0
-            ? `${daysNum} 天 ${nights} 晚｜未填總預算，將提供機+酒參考價`
+            ? `${daysNum} 天 ${nights} 晚｜填寫目的地後自動預估機+酒總預算`
             : `當日來回（1 天）｜將提供機票參考價`;
         } else if (tb > 0) {
           previewEl.textContent = `總預算上限 NT$${tb.toLocaleString("zh-TW")}`;
         } else {
-          previewEl.textContent = "未填總預算時將自動估算機+酒參考總價";
+          previewEl.textContent = "選定地點與日期後自動預估參考總預算";
         }
       }
     }
@@ -1820,10 +1896,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function setAuthUI(authenticated) {
+      isAuthenticatedClient = Boolean(authenticated) || !REQUIRE_PASSWORD;
       const modal = document.getElementById("login-modal");
       const logoutBtn = document.getElementById("logout-btn");
       if (modal) modal.classList.toggle("open", REQUIRE_PASSWORD && !authenticated);
       if (logoutBtn) logoutBtn.style.display = authenticated ? "inline-flex" : "none";
+      if (isAuthenticatedClient) scheduleAiBudgetEstimate();
     }
 
     async function checkAuthStatus() {
@@ -2285,6 +2363,97 @@ def auth_logout():
     resp = jsonify({"authenticated": False, "csrf_token": new_csrf})
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.route("/api/estimate-budget", methods=["POST"])
+@require_auth
+def estimate_budget():
+    """輕量快速端點：依地點、時間、天數與人數，透過 AI 預估機票＋住宿參考總預算（TWD）。"""
+    if client is None:
+        return jsonify({"error": "未設定 GEMINI_API_KEY"}), 503
+
+    sid = _ensure_session_sid()
+    rate_key = f"est:{_client_ip()}:{sid}"
+    limited, retry_after = _ask_rate_limiter.is_limited(rate_key, 20, 60)
+    if limited:
+        resp = jsonify({"error": "預估頻率過高，請稍後再試。"})
+        resp.headers["Retry-After"] = str(retry_after)
+        return resp, 429
+    _ask_rate_limiter.record(rate_key, 60)
+
+    data = request.get_json(silent=True) or {}
+    origin = str(data.get("origin", "台北")).strip()[:60] or "台北"
+    dest = str(data.get("dest", "")).strip()[:80]
+    checkin = str(data.get("checkin", "")).strip()[:20]
+    checkout = str(data.get("checkout", "")).strip()[:20]
+    days_raw = str(data.get("days", "5")).strip()[:4]
+    adults_raw = str(data.get("adults", "2")).strip()[:4]
+
+    if not dest:
+        return jsonify({"error": "請先輸入目的地。"}), 400
+
+    try:
+        adults = max(1, min(int(adults_raw or "2"), 12))
+    except ValueError:
+        adults = 2
+
+    nights = 0
+    if checkin and checkout:
+        try:
+            diff = (
+                datetime.strptime(checkout, "%Y-%m-%d").date()
+                - datetime.strptime(checkin, "%Y-%m-%d").date()
+            ).days
+            if diff > 0:
+                nights = diff
+        except ValueError:
+            pass
+    if nights == 0:
+        try:
+            d_num = max(1, min(int(days_raw or "5"), 30))
+            nights = max(1, d_num - 1) if d_num > 1 else 0
+        except ValueError:
+            nights = 4
+    days_num = nights + 1 if nights > 0 else 1
+
+    date_desc = f"{checkin} 至 {checkout}" if (checkin and checkout) else (checkin or "一般旅遊季節")
+    prompt = (
+        f"請估算以下自由行的「合理中等舒適」總預算（新台幣 TWD 整數，取至千位數）：\n"
+        f"- 出發地：{origin}\n"
+        f"- 目的地：{dest}\n"
+        f"- 時間：{date_desc}（共 {days_num} 天 {nights} 晚）\n"
+        f"- 人數：{adults} 位成人\n\n"
+        f"請只回傳 JSON 物件，欄位為：\n"
+        f'{{"flight_est_twd": 全部人數來回機票預估總價整數, "hotel_est_twd": {nights}晚中等舒適飯店預估總價整數, "estimated_total_twd": 兩者合計整數}}'
+    )
+    try:
+        resp = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=0.2,
+            ),
+        )
+        parsed = json.loads((resp.text or "{}").strip())
+        flight_est = int(parsed.get("flight_est_twd", 0) or 0)
+        hotel_est = int(parsed.get("hotel_est_twd", 0) or 0)
+        total_est = int(parsed.get("estimated_total_twd", 0) or (flight_est + hotel_est))
+        if total_est <= 0:
+            return jsonify({"error": "無法估算參考價格"}), 502
+        note = f"機票約 NT${flight_est:,}＋{nights} 晚住宿約 NT${hotel_est:,}" if nights > 0 else f"機票約 NT${flight_est:,}"
+        return jsonify(
+            {
+                "estimated_total_twd": total_est,
+                "flight_est_twd": flight_est,
+                "hotel_est_twd": hotel_est,
+                "nights": nights,
+                "note": note,
+            }
+        )
+    except Exception as exc:
+        logger.warning("AI 預估總預算失敗：%s", exc)
+        return jsonify({"error": "AI 預估暫時無法使用"}), 502
 
 
 @app.route("/ask", methods=["POST"])
