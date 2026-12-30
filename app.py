@@ -730,7 +730,7 @@ SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精�
 4. 【智慧交通分流】：一律優先調用 `get_smart_transit_route(origin, destination)`；該工具會自動偵測韓國地點並分流至 Kakao Mobility API（回傳計程車費、過路費與導航指引），其餘國家則自動使用 Google Routes API。韓國行程請同時補充地鐵／機場快線轉乘建議。
 5. 【訂房建議與總預算扣除規則】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先使用 trivago MCP 工具比價，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費試算**、機場與商圈交通優勢及外部預訂連結；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
    - **已設定總預算且選定來回機票時**：必須以「總預算 − 來回機票總費」作為住宿參考價格上限；若扣除後找不到符合預算上限的住宿，務必明確回覆「**目前沒有合適的住宿方案，建議調整總預算或降低機票預算。**」。
-   - **未輸入總預算時**：務必根據查得的來回機票與實際晚數住宿價格，主動整理出**「機票＋住宿」合計預估參考價格**（列出每人與全體總價區間）。
+   - **未輸入總預算時**：務必先計算查得的來回機票與實際晚數住宿之**平均參考總價**，再以**「平均價格 ＋ 20%」作為建議總預算**（明確標示平均價與 ＋20% 後的建議總預算），再依此建議總預算提供來回機票與訂房建議。
 6. 【誠實透明】：若某項外部工具暫時無法連線或未設定 API Key，請誠實標註資料限制，切勿憑空捏造即時票價。
 7. 【高易讀性結構化輸出】：
    - 開頭先用 2～3 行重點摘要（總天數／晚數、預估機加酒總費用區間、核心亮點）。
@@ -804,7 +804,7 @@ async def run_travel_agent(
         static_mode_instruction = (
             "\n\n【目前階段：結構化條件首次查詢】\n"
             "請同時提供去程與回程航班比較表、依天數換算晚數的訂房建議（含每晚價與總住宿費試算）與交通動線；"
-            "若使用者未填寫總預算，請務必在開頭摘要與價格區主動給出「機票＋住宿」合計預估參考價格區間（每人與總計）；"
+            "若使用者未填寫總預算，請先計算機票＋住宿平均參考總價，並以「平均價格 ＋ 20%」作為建議總預算（於開頭摘要明確列出），再依此提供機票與住宿建議；"
             '並在最末端附上 ```flights_json 區塊（純 JSON 陣列，最多 4 筆，標籤需含去回程班次、時間與每人來回票價），例如：'
             '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]。'
         )
@@ -1987,7 +1987,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (m.total_budget) {
         parts.push(`總預算（機票＋住宿）：約 NT$${m.total_budget}`);
       } else {
-        parts.push("總預算：未指定（請主動提供機票加上住宿之預估參考總價區間）");
+        parts.push("總預算：未輸入（請先計算機票＋住宿平均參考總價，並以平均價格＋20% 作為建議總預算，再提供機票與住宿建議）");
       }
       return `請依照以下條件幫我規劃旅遊行程、查詢即時來回機票（含去程與回程班次建議）、依實際住宿晚數提供訂房比價與機票＋住宿預估參考總價，並規劃當地交通：\n${parts.join("｜")}`;
     }
@@ -2438,13 +2438,23 @@ def estimate_budget():
         parsed = json.loads((resp.text or "{}").strip())
         flight_est = int(parsed.get("flight_est_twd", 0) or 0)
         hotel_est = int(parsed.get("hotel_est_twd", 0) or 0)
-        total_est = int(parsed.get("estimated_total_twd", 0) or (flight_est + hotel_est))
-        if total_est <= 0:
+        avg_total = int(parsed.get("estimated_total_twd", 0) or (flight_est + hotel_est))
+        if avg_total <= 0:
             return jsonify({"error": "無法估算參考價格"}), 502
-        note = f"機票約 NT${flight_est:,}＋{nights} 晚住宿約 NT${hotel_est:,}" if nights > 0 else f"機票約 NT${flight_est:,}"
+        # 以平均價格 ＋ 20%（取整至千位數）作為預設建議總預算
+        suggested_total = int(round((avg_total * 1.2) / 1000.0) * 1000)
+        if suggested_total <= 0:
+            suggested_total = int(round(avg_total * 1.2))
+        detail = (
+            f"機票約 NT${flight_est:,}＋{nights} 晚住宿約 NT${hotel_est:,}"
+            if nights > 0
+            else f"機票約 NT${flight_est:,}"
+        )
+        note = f"均價約 NT${avg_total:,} ＋20% 建議緩衝｜{detail}"
         return jsonify(
             {
-                "estimated_total_twd": total_est,
+                "avg_total_twd": avg_total,
+                "estimated_total_twd": suggested_total,
                 "flight_est_twd": flight_est,
                 "hotel_est_twd": hotel_est,
                 "nights": nights,
