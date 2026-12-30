@@ -1223,37 +1223,38 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .sidebar-backdrop.open { display: block; }
 
     .sidebar {
+      height: 100%;
       background: var(--surface-tint);
       border-right: 1px solid var(--border);
-      padding: 20px 22px;
+      padding: 14px 18px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 9px;
     }
     .sidebar-head-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .dossier-kicker {
-      font-size: 10.5px; font-weight: 700; letter-spacing: 0.14em; color: var(--gold); margin-bottom: 3px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.14em; color: var(--gold); margin-bottom: 2px;
     }
     .sidebar-head h2 {
-      margin: 0; font-family: "Noto Serif TC", serif; font-size: 18px; font-weight: 700; color: var(--ink);
+      margin: 0; font-family: "Noto Serif TC", serif; font-size: 16.5px; font-weight: 700; color: var(--ink);
     }
-    .sidebar-note { margin: 4px 0 0; font-size: 12.5px; color: var(--ink-muted); line-height: 1.55; }
+    .sidebar-note { margin: 2px 0 0; font-size: 11.5px; color: var(--ink-muted); line-height: 1.4; }
     .drawer-close-btn { display: none; }
 
     .form-section-label {
-      font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-subtle);
-      padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-top: 2px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-subtle);
+      padding-bottom: 3px; border-bottom: 1px solid var(--border); margin-top: 0;
     }
-    .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
-    .field label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
+    .field label { font-size: 11px; font-weight: 600; color: var(--ink-muted); }
     .field input, .field select {
-      width: 100%; min-width: 0; max-width: 100%; padding: 9px 11px;
+      width: 100%; min-width: 0; max-width: 100%; padding: 7px 10px;
       border: 1px solid var(--border-strong); border-radius: 8px;
       background: var(--surface); color: var(--ink);
-      font-family: inherit; font-size: 13.5px; font-weight: 500;
+      font-family: inherit; font-size: 13px; font-weight: 500;
     }
     .field input:focus, .field select:focus { border-color: var(--brand); }
 
@@ -1262,23 +1263,24 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       background: var(--surface-warm);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 12.5px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      line-height: 1.4;
       color: var(--ink-muted);
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
     }
-    .budget-preview strong { color: var(--brand); font-weight: 700; }
+    .budget-preview strong { color: var(--brand); font-weight: 700; text-align: right; }
 
-    .form-actions { display: flex; flex-direction: column; gap: 9px; }
+    .form-actions { display: flex; flex-direction: column; gap: 7px; }
     .btn-primary {
       background: var(--brand); color: var(--brand-ink); border: none;
-      padding: 11px 18px; border-radius: 999px;
+      padding: 9px 16px; border-radius: 999px;
       font-size: 13.5px; font-weight: 600; letter-spacing: 0.03em; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-      min-height: 44px;
+      min-height: 40px;
       transition: background 0.15s, opacity 0.15s;
     }
     .btn-primary:hover:not(:disabled) { background: var(--brand-hover); }
@@ -1286,20 +1288,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .btn-secondary {
       background: transparent; color: var(--ink);
       border: 1px solid var(--border-strong);
-      padding: 10px 16px; border-radius: 999px;
-      font-size: 13px; font-weight: 500; cursor: pointer;
+      padding: 8px 14px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 500; cursor: pointer;
       display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-      min-height: 42px;
+      min-height: 36px;
     }
     .btn-secondary:hover { background: var(--surface-warm); }
 
     .feature-pills {
-      margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border);
-      display: flex; flex-wrap: wrap; gap: 6px;
+      margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; gap: 5px;
     }
     .pill {
-      font-size: 11px; color: var(--ink-muted); background: var(--surface-warm);
-      border: 1px solid var(--border); padding: 4px 10px; border-radius: 999px;
+      font-size: 10.5px; color: var(--ink-muted); background: var(--surface-warm);
+      border: 1px solid var(--border); padding: 3px 8px; border-radius: 999px;
+    }
+
+    /* 較矮筆電螢幕（高度 <= 740px）：進一步微調左側間距確保一屏完整顯示免捲動 */
+    @media (max-height: 740px) and (min-width: 1024px) {
+      .sidebar { padding: 10px 16px; gap: 6px; }
+      .dossier-kicker, .sidebar-note { display: none; }
+      .field input, .field select { padding: 6px 9px; font-size: 12.5px; }
+      .btn-primary { min-height: 36px; padding: 7px 14px; }
+      .btn-secondary { min-height: 34px; padding: 6px 12px; }
+      .feature-pills { padding-top: 6px; }
     }
 
     /* 右側對話與雜誌閱讀主區 */
