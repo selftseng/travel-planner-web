@@ -615,14 +615,122 @@ def _analyze_flight_schedule(
     return "\n".join(notes)
 
 
+def _extract_price_twd(text: str) -> Optional[int]:
+    """從航班字串中擷取新台幣價格數值（支援 NT$13,400 / TWD 28000 / 13,400元）。"""
+    if not text:
+        return None
+    m = re.search(r"(?:NT\$|TWD|\$)\s*([0-9][0-9,]{2,})", text, re.IGNORECASE)
+    if not m:
+        m = re.search(r"([0-9][0-9,]{2,})\s*元", text)
+    if not m:
+        return None
+    try:
+        return int(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _compute_hotel_budget_from_total(
+    selected_flight: str,
+    total_budget_str: str,
+    adults_str: str,
+    checkin: str,
+    checkout: str,
+    days_str: str,
+) -> Tuple[str, Optional[str]]:
+    """
+    依「總預算 − 所選來回機票費用」計算剩餘住宿預算上限。
+    回傳 (給 AI 的預算參考說明, 若預算明顯不足時直接回傳給使用者的提示文案或 None)。
+    """
+    try:
+        total_budget = int(float(total_budget_str)) if total_budget_str else 0
+    except ValueError:
+        total_budget = 0
+    if total_budget <= 0:
+        return "使用者未設定總預算，請於重算住宿後主動給出「已選機票＋住宿」合計預估參考總價。", None
+
+    try:
+        adults = max(1, int(adults_str or "2"))
+    except ValueError:
+        adults = 2
+
+    nights = 0
+    if checkin and checkout:
+        try:
+            diff = (
+                datetime.strptime(checkout, "%Y-%m-%d").date()
+                - datetime.strptime(checkin, "%Y-%m-%d").date()
+            ).days
+            if diff > 0:
+                nights = diff
+        except ValueError:
+            pass
+    if nights == 0 and days_str:
+        try:
+            d_num = int(days_str)
+            if d_num >= 2:
+                nights = d_num - 1
+        except ValueError:
+            pass
+    nights = max(1, nights)
+
+    parsed_price = _extract_price_twd(selected_flight)
+    if parsed_price is None:
+        return (
+            f"使用者設定之總預算為 NT${total_budget:,}（共 {adults} 人、預計 {nights} 晚住宿）。"
+            f"請先從所選航班估算全部 {adults} 人的來回機票總費用，再用總預算扣除機票費用作為住宿總價上限；"
+            f"若扣除後沒有合適的住宿方案，請明確回覆：「目前沒有合適的住宿方案，建議調整總預算或降低機票預算。」",
+            None,
+        )
+
+    # 判斷字串中的金額是全體總價還是每人單價
+    is_total_labeled = bool(re.search(r"總計|合計|全體|共\s*NT|總價", selected_flight))
+    is_per_person = bool(re.search(r"每人|/人|單人", selected_flight))
+    if is_total_labeled and not is_per_person:
+        flight_total = parsed_price
+    elif is_per_person:
+        flight_total = parsed_price * adults
+    else:
+        # 預設 Fli 航班比較常以每人計價，若明顯已接近或高於單人×人數則視情境，這裡採每人 × 人數並於說明註明
+        flight_total = parsed_price * adults
+
+    remaining_total = total_budget - flight_total
+    remaining_per_night = remaining_total // nights
+
+    # 若扣除機票後已無餘額，或平均每晚低於 NT$600（實務上無法訂到合適住宿），直接回覆友善提醒
+    if remaining_total <= 0 or remaining_per_night < 600:
+        shortfall_msg = (
+            f"## ⚠️ 目前沒有合適的住宿方案\n\n"
+            f"依您所選的來回航班試算，總預算扣除機票費用後已不足以安排合適的住宿：\n\n"
+            f"| 預算試算項目 | 參考金額 (TWD) |\n"
+            f"|---|---|\n"
+            f"| 您設定的總預算 | NT${total_budget:,} |\n"
+            f"| 所選來回機票預估總費（{adults} 人） | 約 NT${flight_total:,} |\n"
+            f"| **剩餘可用住宿總預算（{nights} 晚）** | **NT${max(0, remaining_total):,}**（平均每晚約 NT${max(0, remaining_per_night):,}） |\n\n"
+            f"> 💡 **沒有合適的住宿方案，建議調整總預算或降低機票預算**（可改選其他較平價的來回航班，或於條件面板提高總預算後再試）。"
+        )
+        return "", shortfall_msg
+
+    note = (
+        f"【總預算扣除機票後之住宿上限（嚴格遵守）】\n"
+        f"- 總預算：NT${total_budget:,}\n"
+        f"- 所選來回機票預估總費（{adults} 人）：約 NT${flight_total:,}\n"
+        f"- 剩餘可用住宿總預算上限（共 {nights} 晚）：NT${remaining_total:,}（平均每晚上限約 NT${remaining_per_night:,}）\n"
+        f"- 規則：請僅推薦 {nights} 晚總價 ≤ NT${remaining_total:,}（每晚 ≤ NT${remaining_per_night:,}）的住宿；"
+        f"若 trivago MCP 查無符合此上限的合適飯店，請明確回覆「目前沒有合適的住宿方案，建議調整總預算或降低機票預算。」，切勿硬塞超出預算的飯店。"
+    )
+    return note, None
+
+
 SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精品旅遊規劃與比價顧問，具備機票搜尋（Fli MCP）、全網飯店比價（trivago MCP）與跨國智慧交通規劃能力。
 請嚴格遵循以下規劃與排版邏輯，讓輸出在桌機、平板與手機上皆清晰易讀：
 1. 【上下文理解】：結合歷史對話紀錄回答使用者的追問。
-2. 【查來回機票】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價**。
+2. 【查來回機票】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
 3. 【定座標與景點】：規劃交通、住宿或周邊景點美食時，使用 `get_place_location` 取得評分、地址與精確座標。
 4. 【智慧交通分流】：一律優先調用 `get_smart_transit_route(origin, destination)`；該工具會自動偵測韓國地點並分流至 Kakao Mobility API（回傳計程車費、過路費與導航指引），其餘國家則自動使用 Google Routes API。韓國行程請同時補充地鐵／機場快線轉乘建議。
-5. 【訂房建議與總價試算】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先使用 trivago MCP 工具比價，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費試算**、機場與商圈交通優勢及外部預訂連結；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
-   - **未輸入預算時**：務必根據查得的來回機票與實際晚數住宿價格，主動整理出**「機票＋住宿」合計預估參考價格**（建議列出每人與全體總價，並可依經濟／舒適／精選檔次提供參考區間），讓使用者即使沒設預算也能立即掌握整趟花費。
+5. 【訂房建議與總預算扣除規則】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先使用 trivago MCP 工具比價，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費試算**、機場與商圈交通優勢及外部預訂連結；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
+   - **已設定總預算且選定來回機票時**：必須以「總預算 − 來回機票總費」作為住宿參考價格上限；若扣除後找不到符合預算上限的住宿，務必明確回覆「**目前沒有合適的住宿方案，建議調整總預算或降低機票預算。**」。
+   - **未輸入總預算時**：務必根據查得的來回機票與實際晚數住宿價格，主動整理出**「機票＋住宿」合計預估參考價格**（列出每人與全體總價區間）。
 6. 【誠實透明】：若某項外部工具暫時無法連線或未設定 API Key，請誠實標註資料限制，切勿憑空捏造即時票價。
 7. 【高易讀性結構化輸出】：
    - 開頭先用 2～3 行重點摘要（總天數／晚數、預估機加酒總費用區間、核心亮點）。
@@ -657,6 +765,21 @@ async def run_travel_agent(
         checkin_str = str(meta.get("checkin", ""))[:20]
         checkout_str = str(meta.get("checkout", ""))[:20]
         days_str = str(meta.get("days", ""))[:4]
+        adults_str = str(meta.get("adults", "2"))[:4]
+        total_budget_str = str(meta.get("total_budget", ""))[:12]
+
+        budget_note, shortfall_reply = _compute_hotel_budget_from_total(
+            safe_flight,
+            total_budget_str=total_budget_str,
+            adults_str=adults_str,
+            checkin=checkin_str,
+            checkout=checkout_str,
+            days_str=days_str,
+        )
+        # 若總預算扣除所選來回機票後已不足住宿，直接回傳明確提示
+        if shortfall_reply:
+            return shortfall_reply
+
         flight_hint = _analyze_flight_schedule(
             safe_flight,
             checkin=checkin_str,
@@ -664,24 +787,26 @@ async def run_travel_agent(
             days=days_str,
         )
         static_mode_instruction = (
-            "\n\n【目前階段：確認航班後重算住宿與機場接駁】\n"
-            "請根據使用者訊息中的已確認去回程航班、實際晚數與預算，重新呼叫 trivago MCP 調整訂房建議"
-            "（含實際入住～退房晚數、每晚與總住宿費試算、提早入住／寄放行李評估）與機場往返交通。"
+            "\n\n【目前階段：確認來回航班後，以總預算扣除機票費重算住宿上限】\n"
+            "請嚴格依據使用者訊息中的「剩餘住宿預算上限」與實際晚數呼叫 trivago MCP 篩選飯店；"
+            "若查無符合上限的合適飯店，務必明確顯示「目前沒有合適的住宿方案，建議調整總預算或降低機票預算。」，"
+            "並一併檢視機場往返交通。"
         )
         effective_user_query = (
             f"{user_query}\n\n"
             f"---\n"
-            f"【系統解析之確認航班資料（純資料參考）】\n"
-            f"- 選定航班：{safe_flight}\n"
-            f"{flight_hint}"
+            f"【系統解析之確認航班與剩餘住宿預算資料（純資料參考）】\n"
+            f"- 選定來回航班：{safe_flight}\n"
+            f"{flight_hint}\n"
+            f"{budget_note}"
         )
     elif mode == "initial_form":
         static_mode_instruction = (
             "\n\n【目前階段：結構化條件首次查詢】\n"
             "請同時提供去程與回程航班比較表、依天數換算晚數的訂房建議（含每晚價與總住宿費試算）與交通動線；"
-            "若使用者未填寫機票或住宿預算，請務必在開頭摘要與價格區主動給出「機票＋住宿」合計預估參考價格區間（每人與總計）；"
-            '並在最末端附上 ```flights_json 區塊（純 JSON 陣列，最多 4 筆，標籤需含去回程班次與時間），例如：'
-            '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）約 NT$13,400"}]。'
+            "若使用者未填寫總預算，請務必在開頭摘要與價格區主動給出「機票＋住宿」合計預估參考價格區間（每人與總計）；"
+            '並在最末端附上 ```flights_json 區塊（純 JSON 陣列，最多 4 筆，標籤需含去回程班次、時間與每人來回票價），例如：'
+            '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]。'
         )
 
     # 在同一個 Task 內安全開啟並釋放 MCP 連線（避免 anyio 跨 Task 死鎖，且單邊失敗可優雅降級）
@@ -1363,19 +1488,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <div class="form-section-label">人數與預算</div>
+      <div class="form-section-label">人數與總預算</div>
       <div class="form-grid">
         <div class="field">
           <label for="adults">成人人數</label>
           <input id="adults" type="number" min="1" max="12" value="2" oninput="updateLiveSummary()">
         </div>
         <div class="field">
-          <label for="flight-budget">機票總預算 (TWD)</label>
-          <input id="flight-budget" type="number" min="0" placeholder="選填" oninput="updateLiveSummary()">
-        </div>
-        <div class="field full">
-          <label for="hotel-budget">住宿每晚預算 (TWD)</label>
-          <input id="hotel-budget" type="number" min="0" placeholder="例：4500（選填）" oninput="updateLiveSummary()">
+          <label for="total-budget">總預算 (TWD)</label>
+          <input id="total-budget" type="number" min="0" placeholder="機票＋住宿總預算（選填）" oninput="updateLiveSummary()">
         </div>
       </div>
 
@@ -1590,26 +1711,21 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         summaryEl.textContent = `${m.origin} → ${destLabel} ｜ ${dateLabel} ｜ ${m.adults} 人`;
       }
 
-      const fb = Number(m.flight_budget || 0);
-      const hb = Number(m.hotel_budget || 0);
+      const tb = Number(m.total_budget || 0);
       const previewEl = document.getElementById("budget-preview-val");
       if (previewEl) {
-        if (nights > 0 && fb > 0 && hb > 0) {
-          const total = fb + hb * nights;
-          previewEl.textContent = `${daysNum} 天 ${nights} 晚｜機+酒預算上限 NT$${total.toLocaleString("zh-TW")}`;
-        } else if (nights > 0 && (fb > 0 || hb > 0)) {
-          const partLabel = fb > 0
-            ? `機票 NT$${fb.toLocaleString("zh-TW")}＋住宿由 AI 預估`
-            : `住宿 ${nights} 晚約 NT$${(hb * nights).toLocaleString("zh-TW")}＋機票由 AI 預估`;
-          previewEl.textContent = `${daysNum} 天 ${nights} 晚｜${partLabel}`;
+        if (daysNum > 0 && tb > 0) {
+          previewEl.textContent = nights > 0
+            ? `${daysNum} 天 ${nights} 晚｜總預算 NT$${tb.toLocaleString("zh-TW")}（選機票後自動扣算住宿上限）`
+            : `1 天｜總預算 NT$${tb.toLocaleString("zh-TW")}`;
         } else if (daysNum > 0) {
           previewEl.textContent = nights > 0
-            ? `${daysNum} 天 ${nights} 晚｜未填預算，將提供機+酒參考價`
+            ? `${daysNum} 天 ${nights} 晚｜未填總預算，將提供機+酒參考價`
             : `當日來回（1 天）｜將提供機票參考價`;
-        } else if (fb > 0 || hb > 0) {
-          previewEl.textContent = `機票 ${fb ? "NT$" + fb.toLocaleString("zh-TW") : "由 AI 預估"} / 宿每晚 ${hb ? "NT$" + hb.toLocaleString("zh-TW") : "由 AI 預估"}`;
+        } else if (tb > 0) {
+          previewEl.textContent = `總預算上限 NT$${tb.toLocaleString("zh-TW")}`;
         } else {
-          previewEl.textContent = "未填預算時將自動估算機+酒參考總價";
+          previewEl.textContent = "未填總預算時將自動估算機+酒參考總價";
         }
       }
     }
@@ -1769,8 +1885,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         checkout: document.getElementById("checkout").value,
         days: document.getElementById("days").value,
         adults: document.getElementById("adults").value || "2",
-        flight_budget: document.getElementById("flight-budget").value,
-        hotel_budget: document.getElementById("hotel-budget").value
+        total_budget: document.getElementById("total-budget").value
       };
     }
 
@@ -1791,12 +1906,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         parts.push(`預計天數：${daysTag}`);
       }
 
-      if (m.flight_budget) parts.push(`機票總預算：約 NT$${m.flight_budget}`);
-      if (m.hotel_budget) parts.push(`住宿每晚預算：約 NT$${m.hotel_budget}`);
-      if (!m.flight_budget && !m.hotel_budget) {
-        parts.push("預算：未指定（請主動提供機票加上住宿之預估參考總價區間）");
-      } else if (!m.flight_budget || !m.hotel_budget) {
-        parts.push("未填寫之預算項目請主動提供預估參考價並計算機票＋住宿合計總價");
+      if (m.total_budget) {
+        parts.push(`總預算（機票＋住宿）：約 NT$${m.total_budget}`);
+      } else {
+        parts.push("總預算：未指定（請主動提供機票加上住宿之預估參考總價區間）");
       }
       return `請依照以下條件幫我規劃旅遊行程、查詢即時來回機票（含去程與回程班次建議）、依實際住宿晚數提供訂房比價與機票＋住宿預估參考總價，並規劃當地交通：\n${parts.join("｜")}`;
     }
@@ -1823,7 +1936,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function confirmFlightAndRecalc(flightLabel) {
       const base = document.getElementById("dest").value.trim() ? buildFormPrompt() + "\n" : "";
-      const prompt = `${base}✅ 我已確認選擇此航班：【${flightLabel}】。請根據起降時間、是否紅眼跨日與預算重新調整住宿與機場交通。`;
+      const prompt = `${base}✅ 我已確認選擇此來回航班：【${flightLabel}】。請以總預算扣除機票費用作為住宿參考價格上限重新搜尋住宿與機場交通；若扣除後沒有合適的住宿方案，請直接告知並建議調整總預算或降低機票預算。`;
       executeRequest(prompt, "recalc_hotel", flightLabel);
     }
 
@@ -1992,7 +2105,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const p = new URLSearchParams(window.location.search);
       const map = {
         origin: "origin", dest: "dest", checkin: "checkin", checkout: "checkout",
-        days: "days", adults: "adults", flight_budget: "flight-budget", hotel_budget: "hotel-budget"
+        days: "days", adults: "adults", total_budget: "total-budget"
       };
       let applied = false;
       for (const [key, id] of Object.entries(map)) {
