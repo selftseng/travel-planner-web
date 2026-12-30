@@ -783,7 +783,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      max-width: 100vw;
+      margin: 0;
+      overflow-x: hidden;
+    }
     body {
       font-family: "Plus Jakarta Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg);
@@ -919,15 +925,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: var(--ink-subtle);
       padding-bottom: 4px; border-bottom: 1px solid var(--border); margin-top: 2px;
     }
-    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
+    .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
     .field label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
     .field input {
-      width: 100%; padding: 9px 11px;
+      width: 100%; min-width: 0; max-width: 100%; padding: 9px 11px;
       border: 1px solid var(--border-strong); border-radius: 8px;
       background: var(--surface); color: var(--ink);
       font-family: inherit; font-size: 13.5px; font-weight: 500;
+      -webkit-appearance: none;
     }
     .field input:focus { border-color: var(--brand); }
 
@@ -978,16 +985,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     /* 右側對話與雜誌閱讀主區 */
     .chat-stage {
-      display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg);
+      display: flex; flex-direction: column; width: 100%; max-width: 100%;
+      min-width: 0; min-height: 0; background: var(--bg); overflow: hidden;
     }
     #chat-box {
-      flex: 1; overflow-y: auto; padding: 22px 36px 14px; scroll-behavior: smooth;
+      flex: 1; width: 100%; overflow-y: auto; overflow-x: hidden;
+      padding: 22px 36px 14px; scroll-behavior: smooth;
     }
     .chat-stream {
-      max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px;
+      width: 100%; max-width: 820px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 16px; min-width: 0;
     }
 
-    .msg { animation: fadeUp 0.22s ease-out; word-break: break-word; }
+    .msg { animation: fadeUp 0.22s ease-out; word-break: break-word; overflow-wrap: anywhere; max-width: 100%; min-width: 0; }
     @keyframes fadeUp {
       from { opacity: 0; transform: translateY(6px); }
       to { opacity: 1; transform: translateY(0); }
@@ -1002,6 +1012,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .msg.bot {
+      width: 100%; max-width: 100%; min-width: 0;
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 18px; padding: 22px 28px; box-shadow: var(--shadow-card);
     }
@@ -1055,16 +1066,16 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .bot-body pre code { background: none; border: none; color: inherit; padding: 0; }
 
     /* 雜誌感表格與手機橫向滑動提示（P0 修正） */
-    .table-shell { margin: 14px 0; position: relative; }
+    .table-shell { margin: 14px 0; position: relative; width: 100%; max-width: 100%; min-width: 0; }
     .table-scroll-hint {
       display: none; font-size: 11px; color: var(--ink-subtle);
       text-align: right; margin-bottom: 4px;
     }
     .table-wrap {
-      width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
       border-top: 1.5px solid var(--ink); border-bottom: 1px solid var(--border-strong);
     }
-    .bot-body table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 440px; }
+    .bot-body table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     .bot-body th {
       text-align: left; padding: 9px 12px; font-size: 11.5px; font-weight: 700;
       letter-spacing: 0.04em; color: var(--ink-subtle);
@@ -1153,13 +1164,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     .input-box {
-      display: flex; align-items: flex-end; gap: 8px;
+      display: flex; align-items: flex-end; gap: 8px; width: 100%; max-width: 100%;
       background: var(--surface); border: 1px solid var(--border-strong);
       border-radius: 26px; padding: 6px 8px 6px 18px;
       box-shadow: var(--shadow-float);
     }
     textarea#query {
-      flex: 1; border: none; background: transparent; color: var(--ink);
+      flex: 1; min-width: 0; width: 100%; border: none; background: transparent; color: var(--ink);
       font-family: inherit; font-size: 14px; line-height: 1.5;
       resize: none; min-height: 32px; max-height: 120px; padding: 6px 0; outline: none;
     }
@@ -1215,43 +1226,61 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .toast.show { opacity: 1; }
 
-    /* 平板版（768px – 1023px）：精簡條件列 + 抽屜式條件設定 */
+    /* 平板版（768px – 1023px）：精簡條件列 + 居中抽屜式條件設定 + 防止 iOS 自動縮放 */
     @media (max-width: 1023px) {
-      header { padding: 10px 16px; }
+      header { padding: 10px 16px; width: 100%; }
       .brand-sub { display: none; }
-      .mobile-summary-bar { display: flex; }
-      .workspace { grid-template-columns: 1fr; }
+      .mobile-summary-bar { display: flex; width: 100%; }
+      .workspace { grid-template-columns: minmax(0, 1fr); width: 100%; }
       .drawer-close-btn { display: inline-flex; }
       .sidebar {
         position: absolute; top: 0; left: 0; right: 0;
-        max-height: 82dvh; z-index: 40;
+        width: 100%; max-width: 100vw; max-height: 82dvh; z-index: 40;
+        padding: 18px 24px 22px;
         border-right: none; border-bottom: 1px solid var(--border-strong);
         border-radius: 0 0 18px 18px; box-shadow: var(--shadow-float);
         transform: translateY(-106%); transition: transform 0.25s ease;
       }
       .sidebar.open { transform: translateY(0); }
+      .sidebar > * { width: 100%; max-width: 680px; margin-left: auto; margin-right: auto; }
+      .field input, textarea#query, .modal-card input { font-size: 16px; }
       #chat-box { padding: 16px 20px 12px; }
-      .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); }
+      .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); width: 100%; }
     }
 
-    /* 手機版（< 768px）：單欄高易讀性＋44px 觸控語音鈕＋表格滑動提示 */
+    /* 手機版（< 768px）：嚴格對齊螢幕寬度、不溢位＋44px 觸控語音鈕＋表格滑動提示 */
     @media (max-width: 767px) {
-      header { padding: 9px 12px; }
-      .brand-title { font-size: 15.5px; }
+      header { padding: 8px 12px; gap: 6px; }
+      .brand-group { gap: 8px; flex: 1; min-width: 0; }
+      .brand-mark { width: 30px; height: 30px; }
+      .brand-title { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; }
       .korea-badge { display: none !important; }
+      .header-actions { gap: 4px; }
       .nav-btn .btn-label { display: none; }
-      .nav-btn { padding: 7px 9px; min-width: 36px; justify-content: center; }
-      #chat-box { padding: 14px 12px 10px; }
-      .msg.bot { padding: 16px 16px; border-radius: 15px; }
-      .msg.user { max-width: 92%; font-size: 13.5px; }
+      .nav-btn { padding: 6px; min-width: 34px; height: 34px; justify-content: center; }
+      .mobile-summary-bar { padding: 8px 12px; gap: 8px; }
+      .summary-text { font-size: 12.5px; }
+      .sidebar { padding: 14px 14px 20px; }
+      .budget-preview { flex-direction: column; align-items: flex-start; gap: 4px; }
+      #chat-box { padding: 12px 10px 10px; }
+      .msg.bot { padding: 14px 14px; border-radius: 14px; }
+      .msg.user { max-width: 92%; font-size: 13.5px; padding: 10px 13px; }
       .bot-body { font-size: 14.5px; }
-      .flight-options { grid-template-columns: 1fr; }
+      .bot-body table { font-size: 12.5px; }
+      .bot-body th, .bot-body td { padding: 8px 9px; }
+      .flight-options { grid-template-columns: minmax(0, 1fr); }
+      .flight-opt-btn { flex-wrap: wrap; font-size: 12.5px; }
       .table-scroll-hint { display: block; }
-      .composer-shell { padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
-      .input-box { border-radius: 20px; padding: 6px 6px 6px 12px; gap: 8px; }
-      .voice-btn { height: 44px; min-width: 44px; padding: 0 11px; }
+      .composer-shell { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
+      .input-box { border-radius: 18px; padding: 5px 6px 5px 12px; gap: 6px; }
+      .voice-btn { height: 42px; min-width: 42px; padding: 0 10px; }
       .voice-btn .voice-label { display: none; }
-      button.send { height: 44px; padding: 0 16px; }
+      button.send { height: 42px; padding: 0 14px; font-size: 13px; }
+    }
+
+    /* 超窄螢幕手機（< 420px）：表單日期改單欄，避免 iOS 日期選擇器撐爆寬度 */
+    @media (max-width: 420px) {
+      .form-grid { grid-template-columns: minmax(0, 1fr); }
     }
   </style>
 </head>
