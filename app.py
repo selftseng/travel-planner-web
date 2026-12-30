@@ -2204,59 +2204,78 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .pdf-sheet {
       width: 100%; max-width: 760px; margin: 0 auto; background: #ffffff; color: #1D2A23;
-      border-radius: 14px; padding: 28px 30px; box-shadow: 0 18px 48px rgba(0,0,0,0.28);
-      line-height: 1.75; font-size: 13.5px;
+      border-radius: 14px; padding: 22px 26px; box-shadow: 0 18px 48px rgba(0,0,0,0.28);
+      line-height: 1.55; font-size: 12.5px;
       overflow-wrap: anywhere; word-break: break-word;
     }
     .pdf-sheet * { max-width: 100%; box-sizing: border-box; }
     .pdf-sheet-head {
-      border-bottom: 2px solid #1E4335; padding-bottom: 12px; margin-bottom: 16px;
+      border-bottom: 2px solid #1E4335; padding-bottom: 8px; margin-bottom: 12px;
     }
     .pdf-sheet-kicker {
-      font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: #A67C37; margin-bottom: 4px;
+      font-size: 9.5px; font-weight: 700; letter-spacing: 0.16em; color: #A67C37; margin-bottom: 3px;
     }
-    .pdf-sheet h1 { font-family: "Noto Serif TC", serif; font-size: 21px; margin: 0 0 6px; color: #1D2A23; line-height: 1.35; }
-    .pdf-meta-line { font-size: 12px; color: #55635B; line-height: 1.5; }
+    .pdf-sheet h1 { font-family: "Noto Serif TC", serif; font-size: 19px; margin: 0 0 4px; color: #1D2A23; line-height: 1.3; }
+    .pdf-meta-line { font-size: 11px; color: #55635B; line-height: 1.45; }
     .pdf-sheet h2 {
-      font-family: "Noto Serif TC", serif; font-size: 16px; color: #1E4335;
-      border-bottom: 1px solid #E5DEC9; padding-bottom: 4px; margin: 18px 0 8px;
+      font-family: "Noto Serif TC", serif; font-size: 14.5px; color: #1E4335;
+      border-bottom: 1px solid #E5DEC9; padding-bottom: 3px; margin: 13px 0 6px;
       break-after: avoid; page-break-after: avoid;
     }
     .pdf-sheet h3 {
-      font-family: "Noto Serif TC", serif; font-size: 14px; color: #B85D3B;
-      margin: 14px 0 6px; break-after: avoid; page-break-after: avoid;
+      font-family: "Noto Serif TC", serif; font-size: 13px; color: #B85D3B;
+      margin: 9px 0 4px; break-after: avoid; page-break-after: avoid;
     }
-    .pdf-sheet p { margin: 5px 0; }
+    .pdf-sheet p { margin: 3.5px 0; }
     .pdf-sheet a {
       color: #1E4335; font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
       overflow-wrap: anywhere; word-break: break-word;
     }
     .pdf-sheet blockquote {
-      margin: 10px 0; padding: 9px 12px; background: #FAF3EE;
-      border-left: 3px solid #B85D3B; border-radius: 0 8px 8px 0; font-size: 12.5px;
+      margin: 7px 0; padding: 7px 10px; background: #FAF3EE;
+      border-left: 3px solid #B85D3B; border-radius: 0 6px 6px 0; font-size: 11.5px;
       break-inside: avoid; page-break-inside: avoid;
     }
     .pdf-sheet table {
       width: 100%; max-width: 100%; table-layout: fixed;
-      border-collapse: collapse; margin: 10px 0; font-size: 11.5px;
+      border-collapse: collapse; margin: 7px 0; font-size: 11px;
       border-top: 1.5px solid #1D2A23; border-bottom: 1px solid #D4CBB3;
-      break-inside: avoid; page-break-inside: avoid;
     }
+    .pdf-sheet thead { display: table-header-group; }
+    .pdf-sheet tr { break-inside: avoid; page-break-inside: avoid; }
     .pdf-sheet th {
-      background: #FAF8F3; color: #55635B; text-align: left; padding: 6px 7px;
-      border-bottom: 1px solid #E5DEC9; font-size: 11px;
+      background: #FAF8F3; color: #55635B; text-align: left; padding: 5px 6px;
+      border-bottom: 1px solid #E5DEC9; font-size: 10.5px;
       white-space: normal; word-break: break-word; overflow-wrap: anywhere;
     }
     .pdf-sheet td {
-      padding: 6px 7px; border-bottom: 1px solid #E5DEC9; color: #1D2A23;
+      padding: 4.5px 6px; border-bottom: 1px solid #E5DEC9; color: #1D2A23;
       white-space: normal; word-break: break-word; overflow-wrap: anywhere; vertical-align: top;
     }
     .pdf-sheet pre {
       white-space: pre-wrap; word-break: break-word; background: #f3efe6;
-      padding: 8px 10px; border-radius: 6px; font-size: 11.5px;
+      padding: 6px 8px; border-radius: 6px; font-size: 11px;
     }
-    .pdf-sheet ul, .pdf-sheet ol { padding-left: 1.3em; margin: 5px 0; }
-    .pdf-sheet li { margin: 3px 0; }
+    .pdf-sheet ul, .pdf-sheet ol { padding-left: 1.25em; margin: 3.5px 0; }
+    .pdf-sheet li { margin: 2px 0; }
+
+    /* 匯出專用固定 A4 寬度緊湊排版（防止手機窄螢幕放大字體、表格留白與 canvas 過高截斷） */
+    .pdf-export-clone {
+      width: 720px !important; max-width: 720px !important; margin: 0 !important;
+      padding: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+      font-size: 11.5px !important; line-height: 1.48 !important; background: #ffffff !important;
+    }
+    .pdf-export-clone .pdf-sheet-head { padding-bottom: 6px; margin-bottom: 9px; }
+    .pdf-export-clone h1 { font-size: 17.5px !important; margin: 0 0 3px !important; }
+    .pdf-export-clone .pdf-meta-line { font-size: 10.5px !important; }
+    .pdf-export-clone h2 { font-size: 13.5px !important; margin: 10px 0 4px !important; padding-bottom: 2px !important; }
+    .pdf-export-clone h3 { font-size: 12px !important; margin: 7px 0 3px !important; }
+    .pdf-export-clone p { margin: 2.5px 0 !important; }
+    .pdf-export-clone ul, .pdf-export-clone ol { margin: 2.5px 0 !important; padding-left: 1.2em !important; }
+    .pdf-export-clone li { margin: 1.5px 0 !important; }
+    .pdf-export-clone blockquote { margin: 5px 0 !important; padding: 5px 9px !important; font-size: 10.8px !important; }
+    .pdf-export-clone table { margin: 5px 0 !important; font-size: 10.2px !important; }
+    .pdf-export-clone th, .pdf-export-clone td { padding: 4px 5px !important; }
 
     @media (max-width: 767px) {
       .pdf-sheet { padding: 16px 14px; border-radius: 10px; font-size: 12.5px; }
@@ -3370,21 +3389,50 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         shareBtn.disabled = true;
         shareBtn.textContent = "⏳ 製作 PDF 檔案中…";
       }
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+      let stageWrap = null;
       try {
+        // 建立離屏固定 720px A4 緊湊排版複本，避免手機窄螢幕造成字體放大、表格留白與 canvas 過高截斷
+        stageWrap = document.createElement("div");
+        stageWrap.style.cssText =
+          "position:fixed;left:-10000px;top:0;width:720px;background:#ffffff;z-index:-1;pointer-events:none;overflow:visible;";
+        const exportNode = sheet.cloneNode(true);
+        exportNode.removeAttribute("id");
+        exportNode.classList.add("pdf-export-clone");
+        stageWrap.appendChild(exportNode);
+        document.body.appendChild(stageWrap);
+
+        // 等待排版穩定並依實際高度動態計算安全縮放倍率，徹底避免 iOS/Android canvas 上限截斷後半頁
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const cloneH = Math.max(exportNode.scrollHeight || 1000, 1000);
+        const maxCanvasPixels = isMobile ? 9000000 : 18000000;
+        const targetScale = isMobile ? 1.5 : 2;
+        const safeScale = Math.max(
+          1,
+          Math.min(targetScale, Math.floor(Math.sqrt(maxCanvasPixels / (720 * cloneH)) * 100) / 100)
+        );
+
         const opt = {
-          margin: [10, 10, 10, 10],
+          margin: [8, 8, 8, 8],
           filename,
-          image: { type: "jpeg", quality: 0.96 },
-          html2canvas: { scale: 2, useCORS: true, logging: false, windowWidth: 760 },
-          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-          pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "blockquote", "h2", "h3"] },
+          image: { type: "jpeg", quality: 0.94 },
+          html2canvas: {
+            scale: safeScale,
+            useCORS: true,
+            logging: false,
+            width: 720,
+            windowWidth: 720,
+            scrollX: 0,
+            scrollY: 0
+          },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
+          pagebreak: { mode: ["css"], avoid: ["tr", "blockquote", "h2", "h3"] },
           enableLinks: true
         };
-        const pdfBlob = await window.html2pdf().set(opt).from(sheet).outputPdf("blob");
+        const pdfBlob = await window.html2pdf().set(opt).from(exportNode).outputPdf("blob");
         const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
 
         // 僅於手機／平板使用原生系統分享（可直接選 LINE 傳送 PDF）；桌機一律直接下載 PDF 檔案
-        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
         if (isMobile && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
           await navigator.share({
             files: [pdfFile],
@@ -3408,8 +3456,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         showToast("產生 PDF 失敗，改以系統列印另存：" + (err?.message || ""));
         window.print();
       } finally {
+        if (stageWrap && stageWrap.parentNode) stageWrap.parentNode.removeChild(stageWrap);
         if (shareBtn) {
-          const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
           shareBtn.disabled = false;
           shareBtn.textContent = isMobile ? "📤 分享／傳 LINE (PDF)" : "📥 下載 PDF 檔案";
         }
