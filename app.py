@@ -41,7 +41,12 @@ from google import genai
 from google.genai import types
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from mcp.client.streamable_http import streamablehttp_client
+
+# 相容新版 (streamable_http_client) 與舊版 (streamablehttp_client) mcp Python SDK
+try:
+    from mcp.client.streamable_http import streamable_http_client as _streamable_http_client
+except ImportError:
+    from mcp.client.streamable_http import streamablehttp_client as _streamable_http_client
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # 選用載入 .env（本機開發友善；未安裝 python-dotenv 時亦不影響啟動）
@@ -519,9 +524,10 @@ class MCPConnectionPool:
             return self.tri_session
         stack = AsyncExitStack()
         try:
-            read_s, write_s, _ = await stack.enter_async_context(
-                streamablehttp_client(TRIVAGO_MCP_URL)
+            streams = await stack.enter_async_context(
+                _streamable_http_client(TRIVAGO_MCP_URL)
             )
+            read_s, write_s = streams[0], streams[1]
             sess = await stack.enter_async_context(ClientSession(read_s, write_s))
             await sess.initialize()
             self._tri_stack = stack
