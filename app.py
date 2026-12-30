@@ -1151,14 +1151,23 @@ def _search_flights_kiwi_mcp(
             total_price = int(round(float(it.get("price") or 0)))
             per_person = int(round(total_price / adults_n)) if total_price > 0 else 0
             bag = it.get("baggage") or {}
+            checked_cnt = int(bag.get("checkedBag") or 0)
+            bag_note = (
+                f"含手提＋共 {checked_cnt} 件托運行李"
+                if checked_cnt > 0
+                else "僅含手提行李，不含托運行李"
+            )
             flights_out.append(
                 {
+                    "adults": adults_n,
                     "price_twd_total": total_price,
                     "price_twd_per_person": per_person,
+                    "price_note": f"price_twd_total 已是 {adults_n} 位成人來回總價，price_twd_per_person 已是單人來回價，嚴禁再乘以人數",
                     "booking_url": it.get("bookingUrl") or "",
                     "baggage": {
                         "cabin_bags": bag.get("cabinBag", 0),
-                        "checked_bags": bag.get("checkedBag", 0),
+                        "checked_bags": checked_cnt,
+                        "note": bag_note,
                     },
                     "outbound": _fmt_leg(it.get("outbound")),
                     "inbound": _fmt_leg(it.get("inbound")) if it.get("inbound") else None,
@@ -1190,8 +1199,18 @@ def _search_flights_kiwi_mcp(
         return None
 
 
-def _parse_serpapi_flights(data: dict[str, Any], limit: int = 6) -> list[dict[str, Any]]:
-    """將 SerpApi Google Flights 回傳的 best_flights / other_flights 整理為精簡清單。"""
+def _parse_serpapi_flights(
+    data: dict[str, Any],
+    limit: int = 6,
+    adults: int = 1,
+    include_price: bool = True,
+) -> list[dict[str, Any]]:
+    """
+    將 SerpApi Google Flights 回傳的 best_flights / other_flights 整理為精簡清單。
+    注意：Google Flights 傳入 adults=N 時，回傳的 price 已是 N 位成人的合計總價，
+    因此這裡明確拆出 price_twd_total（全體總價）與 price_twd_per_person（除以人數），避免重複乘以人數。
+    """
+    adults_n = max(1, int(adults or 1))
     raw_list = (data.get("best_flights") or []) + (data.get("other_flights") or [])
     flights_out: list[dict[str, Any]] = []
     for entry in raw_list[:limit]:
@@ -1215,15 +1234,23 @@ def _parse_serpapi_flights(data: dict[str, Any], limit: int = 6) -> list[dict[st
                     "duration_min": leg.get("duration"),
                 }
             )
-        flights_out.append(
-            {
-                "price_twd_per_person": entry.get("price"),
-                "total_duration_min": entry.get("total_duration"),
-                "trip_type": entry.get("type"),
-                "stops": max(0, len(legs) - 1),
-                "legs": leg_summaries,
-            }
-        )
+        item: dict[str, Any] = {
+            "total_duration_min": entry.get("total_duration"),
+            "trip_type": entry.get("type"),
+            "stops": max(0, len(legs) - 1),
+            "legs": leg_summaries,
+        }
+        if include_price:
+            raw_price = entry.get("price")
+            total_price = int(round(float(raw_price))) if raw_price else 0
+            per_person = int(round(total_price / adults_n)) if total_price > 0 else 0
+            item["adults"] = adults_n
+            item["price_twd_total"] = total_price
+            item["price_twd_per_person"] = per_person
+            item["price_note"] = (
+                f"price_twd_total 已是 {adults_n} 位成人來回總價，price_twd_per_person 已是單人來回價，嚴禁再乘以人數"
+            )
+        flights_out.append(item)
     return flights_out
 
 
@@ -1298,8 +1325,13 @@ def _search_flights_serpapi(
             logger.warning("SerpApi Google Flights 回傳錯誤：%s", data.get("error"))
             return None
 
-        outbound_flights = _parse_serpapi_flights(data, limit=6)
-        return_flights = _parse_serpapi_flights(return_data, limit=6) if return_data and not return_data.get("error") else []
+        outbound_flights = _parse_serpapi_flights(data, limit=6, adults=adults_n, include_price=True)
+        # 回程班次僅供參考真實回程班號與起降時間，不附單程價以免模型誤加總
+        return_flights = (
+            _parse_serpapi_flights(return_data, limit=6, adults=adults_n, include_price=False)
+            if return_data and not return_data.get("error")
+            else []
+        )
 
         gf_url = (
             (data.get("search_metadata") or {}).get("google_flights_url")
@@ -1343,12 +1375,19 @@ def search_flights_fli(
     adults: int = 1,
 ) -> dict[str, Any]:
     """
-    查詢即時來回／單程機票與訂購連結（智慧額度分流）：
-    1. 預設以 SerpApi Google Flights 為主力；若當月累積用量達 SERPAPI_MONTHLY_LIMIT（預設 230 次），
-       自動切換至免費的 Kiwi.com MCP，並於隔月 1 日自動重置回 SerpApi。
-    2. 若 SerpApi 失敗或未設定 Key，自動備援至 Kiwi.com MCP。
+    查詢即時來回／單程機票與訂購連結（Kiwi.com MCP 為主力＋SerpApi Google Flights 為備援）：
+    1. 優先呼叫免費、快速的 Kiwi.com MCP（單次取得去回程完整班次、TWD 總價與每人價、行李額度與短網址訂購頁）。
+    2. 若 Kiwi.com MCP 查無航班或連線失敗，且已設定 SERPAPI_API_KEY 且當月未達 230 次上限，
+       自動無縫切換至 SerpApi Google Flights 備援（額度將於隔月 1 日自動重置）。
     3. 最後才使用本機 `fli` Python API 與 `fli-mcp` STDIO 備援。
     """
+    kiwi_res = _search_flights_kiwi_mcp(
+        origin_airport, destination_airport, departure_date, return_date, adults
+    )
+    if kiwi_res is not None:
+        return kiwi_res
+
+    logger.info("Kiwi.com MCP 未取得航班，檢查 SerpApi Google Flights 備援。")
     quota = _get_serpapi_monthly_status()
     if SERPAPI_API_KEY and not quota["over_limit"]:
         serp_res = _search_flights_serpapi(
@@ -1356,20 +1395,13 @@ def search_flights_fli(
         )
         if serp_res is not None:
             return serp_res
-        logger.info("SerpApi Google Flights 失敗，自動切換至 Kiwi.com MCP 備援。")
     elif SERPAPI_API_KEY and quota["over_limit"]:
         logger.info(
-            "SerpApi %s 月累積用量已達 %d/%d 次，自動切換至 Kiwi.com MCP（隔月將自動重置回 SerpApi）。",
+            "SerpApi %s 月累積用量已達 %d/%d 次，略過 SerpApi 備援（隔月自動重置）。",
             quota["month"],
             quota["usage"],
             quota["limit"],
         )
-
-    kiwi_res = _search_flights_kiwi_mcp(
-        origin_airport, destination_airport, departure_date, return_date, adults
-    )
-    if kiwi_res is not None:
-        return kiwi_res
 
     direct = _try_fli_python_api(origin_airport, destination_airport, departure_date, return_date)
     if direct is not None:
@@ -1692,7 +1724,8 @@ def _compute_hotel_budget_from_total(
 SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精品旅遊規劃與比價顧問，具備機票搜尋（Fli MCP）、全網飯店比價（trivago MCP）與跨國智慧交通規劃能力。
 請嚴格遵循以下規劃與排版邏輯，讓輸出在桌機、平板與手機上皆清晰易讀：
 1. 【上下文理解】：結合歷史對話紀錄回答使用者的追問。
-2. 【查來回機票（出發地優先）】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，**務必優先以使用者選定的出發地機場搜尋**（台北優先 TPE／TSA、台中優先 RMQ、高雄優先 KHH；若該出發地無直飛航班，請先明確告知，再提供轉機或鄰近機場替代方案），並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
+2. 【查來回機票（出發地優先＋票價人數零誤差規則）】：需要航班資訊時，優先調用即時航班工具（Kiwi.com MCP 為主、SerpApi Google Flights 為備援），**務必優先以使用者選定的出發地機場搜尋**（台北優先 TPE／TSA、台中優先 RMQ、高雄優先 KHH；若該出發地無直飛航班，請先明確告知，再提供轉機或鄰近機場替代方案），並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間、行李額度與來回票價**。
+   - **票價與人數核對鐵則（嚴禁算錯 2 倍）**：工具回傳的 `price_twd_total` **已經是全部 `adults` 位成人的來回總票價**，`price_twd_per_person` **已經是單人來回票價**；請直接照實呈現這兩個數字，**絕對不可再把 `price_twd_total` 乘以人數，也不可把去程與回程價格相加**！若為 Kiwi.com 來源且 `checked_bags=0`，務必註明「僅含手提行李，不含托運行李」。
 3. 【定座標、景點美食與必附超連結】：規劃周邊景點與美食時，**每個推薦的美食與景點名稱都必須加上可點擊的 Markdown 超連結（`[名稱](網址)`）**，網址優先順序為：
    - ① 優先使用 `travel_blog_guides`／`search_travel_blogs` 查得的真實部落格或網紅推薦網誌連結；
    - ② 若該店家無對應網誌，使用 `get_place_location`／`top_places` 查得的店家官網（`websiteUri`）；
@@ -1777,7 +1810,7 @@ def _prepare_agent_prompt(
         static_mode_instruction = (
             "\n\n【目前階段：結構化條件首次查詢（必須完整輸出以下 4 個分區）】\n"
             "1. **重點摘要**：總天數／晚數、總預算（若未填則列平均價與 ＋20% 建議總預算）與機加酒預估總費。\n"
-            "2. **✈️ 來回航班比較表**：列出 3～4 組真實航班、起降時間與每人／總票價，並附上訂購超連結（SerpApi 來源用 `[前往 Google Flights 訂購](booking_search_url)`；Kiwi.com MCP 來源用每組航班各自的 `[前往 Kiwi.com 訂購](booking_url)`）。\n"
+            "2. **✈️ 來回航班比較表**：**維持原本精簡 5 欄表格格式（航空公司/班號｜去程起降｜回程起降｜每人／全體總價｜訂購連結，嚴禁新增多餘欄位以免擠壓手機與 PDF 版面）**；列出 3～4 組真實航班，票價直接使用 `price_twd_per_person` 與 `price_twd_total`（嚴禁再乘以人數），文字精簡貼合欄寬；行李狀態（如 Kiwi 裸票僅含手提不含托運）請精簡寫於票價格括號或表下方 `> 💡` 提醒中；訂購連結依來源放 `[前往 Kiwi.com 訂購](booking_url)` 或 `[前往 Google Flights 訂購](booking_search_url)`。\n"
             "3. **🏨 精選住宿比價表**：採用 trivago 真實飯店資料，列每晚價、總晚數總價、評分與每間飯店的 `[前往 trivago 預訂](booking_url)`。\n"
             "4. **🗺️ 每日完整行程規劃（Day 1 ～ Day N）與 🚕 當地智慧交通完整攻略**：\n"
             "   - **每日行程**：請完整寫出 Day 1 至最後一天的「上午／午餐／下午／晚餐與夜間」順路動線、建議停留時間、景點亮點與高評分在地美食推薦（充分結合預抓的 `top_places` 真實評分與地址）。\n"
@@ -3939,7 +3972,8 @@ def health():
                 "gemini_configured": bool(GEMINI_API_KEY),
                 "serpapi_configured": bool(SERPAPI_API_KEY),
                 "serpapi_monthly_quota": quota,
-                "flight_primary_active": "kiwi_mcp" if (not SERPAPI_API_KEY or quota["over_limit"]) else "serpapi_google_flights",
+                "flight_primary_active": "kiwi_mcp",
+                "serpapi_fallback_available": bool(SERPAPI_API_KEY) and not quota["over_limit"],
                 "kiwi_mcp_url": KIWI_MCP_URL,
                 "google_maps_configured": bool(GOOGLE_MAPS_API_KEY),
                 "kakao_mobility_configured": bool(KAKAO_REST_API_KEY),
