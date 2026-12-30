@@ -1,0 +1,27 @@
+# Python 編譯快取與暫存檔
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# 虛擬環境
+.venv/
+venv/
+ENV/
+
+# 環境變數與敏感金鑰
+.env
+.env.local
+.env.*.local
+
+# Flask 與日誌
+instance/
+*.log
+
+# IDE 與作業系統雜檔
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
