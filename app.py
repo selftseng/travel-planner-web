@@ -2365,9 +2365,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .flight-options { grid-template-columns: minmax(0, 1fr); }
       .flight-opt-btn { flex-wrap: wrap; font-size: 12.5px; }
       .table-scroll-hint { display: block; }
-      .composer-shell { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); }
-      .input-box { border-radius: 18px; padding: 5px 6px 5px 12px; gap: 6px; }
-      button.send { height: 42px; padding: 0 16px; font-size: 13px; }
+      .composer-shell { padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); }
+      .input-box { align-items: center; border-radius: 20px; padding: 3px 4px 3px 12px; gap: 6px; }
+      textarea#query { line-height: 1.35; min-height: 24px; height: 28px; max-height: 96px; padding: 3px 0; }
+      button.send { height: 32px; padding: 0 14px; font-size: 13px; }
     }
   </style>
 </head>
@@ -2533,7 +2534,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </div>
 
           <div class="input-box">
-            <textarea id="query" rows="1" placeholder="輸入旅遊需求或追問（Enter 送出，Shift+Enter 換行）..."></textarea>
+            <textarea id="query" rows="1" placeholder="輸入旅遊需求或追問..."></textarea>
             <button id="send-btn" class="send" type="button" onclick="sendChat()">送出</button>
           </div>
         </div>
@@ -2625,7 +2626,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function autoResizeTextarea() {
       queryInput.style.height = "auto";
-      queryInput.style.height = Math.min(queryInput.scrollHeight, 120) + "px";
+      if (!queryInput.value) {
+        queryInput.style.height = "";
+        return;
+      }
+      const maxH = window.innerWidth <= 767 ? 96 : 120;
+      queryInput.style.height = Math.min(queryInput.scrollHeight, maxH) + "px";
     }
 
     // 去程日期／預計天數 雙向連動回程日期
