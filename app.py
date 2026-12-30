@@ -17,6 +17,7 @@ AI 旅遊比價與動線規劃師（融合優化版）
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import hmac
 import json
@@ -300,7 +301,7 @@ def get_place_location(place_name: str, max_results: int = 5) -> dict[str, Any]:
         "X-Goog-Api-Key": GOOGLE_MAPS_API_KEY,
         "X-Goog-FieldMask": (
             "places.displayName,places.formattedAddress,places.location,"
-            "places.rating,places.userRatingCount,places.googleMapsUri"
+            "places.rating,places.userRatingCount,places.websiteUri,places.googleMapsUri"
         ),
     }
     payload = {
@@ -1227,7 +1228,11 @@ SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精�
 請嚴格遵循以下規劃與排版邏輯，讓輸出在桌機、平板與手機上皆清晰易讀：
 1. 【上下文理解】：結合歷史對話紀錄回答使用者的追問。
 2. 【查來回機票（出發地優先）】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，**務必優先以使用者選定的出發地機場搜尋**（台北優先 TPE／TSA、台中優先 RMQ、高雄優先 KHH；若該出發地無直飛航班，請先明確告知，再提供轉機或鄰近機場替代方案），並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
-3. 【定座標與景點】：規劃交通、住宿或周邊景點美食時，使用 `get_place_location` 取得評分、地址與精確座標。
+3. 【定座標、景點美食與必附超連結】：規劃周邊景點與美食時，**每個推薦的美食與景點名稱都必須加上可點擊的 Markdown 超連結（`[名稱](網址)`）**，網址優先順序為：
+   - ① 優先使用 `travel_blog_guides`／`search_travel_blogs` 查得的真實部落格或網紅推薦網誌連結；
+   - ② 若該店家無對應網誌，使用 `get_place_location`／`top_places` 查得的店家官網（`websiteUri`）；
+   - ③ 若無官網則使用 Google 店家地圖連結（`googleMapsUri`）。
+   - **嚴禁自行捏造或臆測不存在的網址**，所有連結必須來自工具回傳的真實 URL。
 4. 【智慧交通分流】：一律優先調用 `get_smart_transit_route(origin, destination)`；該工具會自動偵測韓國地點並分流至 Kakao Mobility API（回傳計程車費、過路費與導航指引），其餘國家則自動使用 Google Routes API。韓國行程請同時補充地鐵／機場快線轉乘建議。
 5. 【訂房建議與總預算扣除規則（必附訂購連結）】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先採用 trivago MCP 回傳的真實飯店資料，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費**、機場與商圈交通優勢，**並務必為每間飯店附上可點擊的 Markdown 訂購連結（`[前往 trivago 比價預訂](booking_url)`），機票區也請附上 `[前往 Google Flights 查詢訂購](booking_search_url)`**；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
    - **已設定總預算且選定來回機票時**：必須以「總預算 − 來回機票總費」作為住宿參考價格上限；若扣除後找不到符合預算上限的住宿，務必明確回覆「**目前沒有合適的住宿方案，建議調整總預算或降低機票預算。**」。
@@ -1404,6 +1409,41 @@ _DEST_AIRPORT_NAME_MAP = {
 }
 
 
+def search_travel_blogs(query: str, max_results: int = 6) -> dict[str, Any]:
+    """透過 SerpApi Google Search 查詢繁體中文旅遊部落格／網紅推薦文章真實連結。"""
+    if not SERPAPI_API_KEY:
+        return {"source": "serpapi_blogs", "articles": []}
+    t0 = time.monotonic()
+    params = {
+        "engine": "google",
+        "api_key": SERPAPI_API_KEY,
+        "q": f"{query} 部落格 推薦 必吃 必去 攻略",
+        "hl": "zh-tw",
+        "gl": "tw",
+        "num": max(1, min(int(max_results or 6), 8)),
+    }
+    try:
+        res = http_session.get("https://serpapi.com/search.json", params=params, timeout=12)
+        res.raise_for_status()
+        data = res.json()
+        articles = []
+        for item in (data.get("organic_results") or [])[:max_results]:
+            if not isinstance(item, dict) or not item.get("link"):
+                continue
+            articles.append(
+                {
+                    "title": item.get("title", ""),
+                    "url": item.get("link", ""),
+                    "snippet": (item.get("snippet") or "")[:140],
+                }
+            )
+        logger.info("SerpApi 旅遊部落格查詢完成（query=%s，筆數=%d，耗時=%.1fs）。", query, len(articles), time.monotonic() - t0)
+        return {"source": "serpapi_blogs", "query": query, "articles": articles}
+    except Exception as exc:
+        logger.warning("SerpApi 部落格查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        return {"source": "serpapi_blogs", "articles": []}
+
+
 def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> dict[str, Any]:
     """
     在呼叫 Gemini 前先用 ThreadPoolExecutor 並行抓取：
@@ -1446,7 +1486,7 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
 
     results: dict[str, Any] = {}
     t0 = time.monotonic()
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         fut_hotel = pool.submit(search_hotels_trivago, dest, checkin, checkout, adults, 1) if checkout else None
         fut_flight = (
             pool.submit(search_flights_fli, origin_iata, dest_iata, checkin, checkout, adults)
@@ -1455,8 +1495,13 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
         )
         fut_route = pool.submit(get_smart_transit_route, dest_airport_name, dest, "TRANSIT")
         fut_places = (
-            pool.submit(get_place_location, f"{dest} 必去景點 美食", 5)
+            pool.submit(get_place_location, f"{dest} 必去景點 美食", 6)
             if mode == "initial_form"
+            else None
+        )
+        fut_blogs = (
+            pool.submit(search_travel_blogs, dest, 6)
+            if (mode == "initial_form" and SERPAPI_API_KEY)
             else None
         )
 
@@ -1479,6 +1524,11 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
                 results["top_places"] = fut_places.result(timeout=12)
             except Exception as exc:
                 results["top_places"] = {"error": str(exc)}
+        if fut_blogs is not None:
+            try:
+                results["travel_blog_guides"] = fut_blogs.result(timeout=12)
+            except Exception as exc:
+                results["travel_blog_guides"] = {"articles": [], "error": str(exc)}
 
     logger.info("並行預抓完成（keys=%s，總耗時=%.1fs）。", list(results.keys()), time.monotonic() - t0)
     return results
@@ -1527,11 +1577,11 @@ def run_travel_agent(
             f"```json\n{json.dumps(prefetched, ensure_ascii=False)}\n```"
         )
 
-    # 若已預抓完 trivago/Fli，主呼叫改為單次快速生成（僅保留交通／景點工具供需要時呼叫）
+    # 若已預抓完 trivago/Fli，主呼叫改為單次快速生成（保留交通／景點／網誌工具供需要時呼叫）
     tools_list: list[Any] = (
-        [get_place_location, get_smart_transit_route]
+        [get_place_location, get_smart_transit_route, search_travel_blogs]
         if prefetched
-        else [search_flights_fli, search_hotels_trivago, get_place_location, get_smart_transit_route]
+        else [search_flights_fli, search_hotels_trivago, get_place_location, get_smart_transit_route, search_travel_blogs]
     )
     gen_config_kwargs: dict[str, Any] = {
         "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
@@ -2069,9 +2119,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); width: 100%; }
     }
 
-    /* 手機版（< 768px）：嚴格對齊螢幕寬度、不溢位＋44px 觸控語音鈕＋表格滑動提示 */
+    /* 手機版（< 768px）：全畫面適配（下拉條件抽屜＋主閱讀區＋底部輸入列） */
     @media (max-width: 767px) {
-      header { padding: 8px 12px; gap: 6px; }
+      header { padding: 8px 12px; gap: 6px; min-height: 46px; }
       .brand-group { gap: 8px; flex: 1; min-width: 0; }
       .brand-mark { width: 30px; height: 30px; }
       .brand-title { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; }
@@ -2079,10 +2129,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .header-actions { gap: 4px; }
       .nav-btn .btn-label { display: none; }
       .nav-btn { padding: 6px; min-width: 34px; height: 34px; justify-content: center; }
-      .mobile-summary-bar { padding: 8px 12px; gap: 8px; }
+      .mobile-summary-bar { padding: 9px 12px; gap: 8px; min-height: 40px; }
       .summary-text { font-size: 12.5px; }
-      .sidebar { padding: 14px 14px 20px; }
+      .sidebar {
+        height: calc(100dvh - 86px);
+        max-height: calc(100dvh - 86px);
+        border-radius: 0;
+        padding: 14px 14px calc(22px + env(safe-area-inset-bottom));
+        gap: 10px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .sidebar > * { max-width: 100%; }
+      .field input, .field select { width: 100%; min-width: 0; max-width: 100%; display: block; }
       .budget-preview { flex-direction: column; align-items: flex-start; gap: 4px; }
+      .budget-preview strong { text-align: left; }
       #chat-box { padding: 12px 10px 10px; }
       .msg.bot { padding: 14px 14px; border-radius: 14px; }
       .msg.user { max-width: 92%; font-size: 13.5px; padding: 10px 13px; }
@@ -2142,7 +2202,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <span id="mobile-kr-dot" class="kr-dot" style="display:none;" title="韓國交通自動分流 Kakao Mobility"></span>
       <span id="mobile-summary-text" class="summary-text">台北 → 尚未設定目的地 ｜ 2 人</span>
     </div>
-    <span class="summary-pill">編輯條件 ▾</span>
+    <span id="mobile-summary-pill" class="summary-pill">編輯條件 ▾</span>
   </div>
 
   <div class="workspace">
@@ -2315,9 +2375,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function toggleSidebar(forceState) {
       const sb = document.getElementById("sidebar");
       const bd = document.getElementById("sidebar-backdrop");
+      const pill = document.getElementById("mobile-summary-pill");
       const open = typeof forceState === "boolean" ? forceState : !sb.classList.contains("open");
       sb.classList.toggle("open", open);
       bd.classList.toggle("open", open);
+      if (pill) pill.textContent = open ? "收合條件 ▴" : "編輯條件 ▾";
     }
 
     function toggleTheme() {
@@ -2650,7 +2712,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       executeRequest(prompt, "recalc_hotel", flightLabel);
     }
 
+    let activeAskController = null;
+
     async function executeRequest(text, mode, selectedFlight) {
+      if (activeAskController) {
+        try { activeAskController.abort(); } catch (_) {}
+      }
+      activeAskController = new AbortController();
       appendUserMessage(text);
       sendBtn.disabled = true;
       planBtn.disabled = true;
@@ -2659,6 +2727,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const res = await fetch("/ask", {
           method: "POST",
           credentials: "same-origin",
+          signal: activeAskController.signal,
           headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
           body: JSON.stringify({
             query: text,
@@ -2684,9 +2753,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             historySig = data.history_sig || "";
           }
         }
-      } catch (_) {
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
         loadingEl.querySelector(".bot-body").textContent = "❌ 連線逾時或伺服器發生錯誤，請稍後再試。";
       } finally {
+        activeAskController = null;
         sendBtn.disabled = false;
         planBtn.disabled = false;
         chatBox.scrollTop = chatBox.scrollHeight;
@@ -2796,20 +2867,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function appendLoadingMessage(mode) {
+    function appendLoadingMessage(_mode) {
       const card = document.createElement("article");
       card.className = "msg bot";
-      const label = mode === "recalc_hotel"
-        ? "正依選定航班重算住宿天數、trivago 比價與機場接駁…"
-        : "正在即時查詢 Fli 航班、trivago 住宿與最佳交通動線…";
       card.innerHTML =
-        '<div class="card-meta-bar"><span class="concierge-tag">✦ VOYAGE AI 專屬旅遊顧問提案</span><span style="font-size:11.5px;color:var(--ink-subtle);">規劃中</span></div>' +
-        '<div class="bot-body"><div class="loading-state">' +
-        '<div class="loading-row"><span class="spinner"></span><span>' + label + '</span></div>' +
-        '<div class="skeleton-line" style="width:92%;"></div>' +
-        '<div class="skeleton-line" style="width:76%;"></div>' +
-        '<div class="skeleton-line" style="width:58%;"></div>' +
-        '</div></div>';
+        '<div class="card-meta-bar"><span class="concierge-tag">✦ VOYAGE AI 專屬旅遊顧問提案</span></div>' +
+        '<div class="bot-body"><div class="loading-row"><span class="spinner"></span><span>正在即時查詢中，請稍後...</span></div></div>';
       chatStream.appendChild(card);
       chatBox.scrollTop = chatBox.scrollHeight;
       return card;
@@ -2849,17 +2912,38 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       queryInput.focus();
     }
 
-    function clearHistory() {
+    async function clearHistory() {
+      // 中止進行中請求並徹底清空前端暫存與 DOM 記憶體
+      if (activeAskController) {
+        try { activeAskController.abort(); } catch (_) {}
+        activeAskController = null;
+      }
+      clearTimeout(budgetEstimateTimer);
+      chatHistory.length = 0;
       chatHistory = [];
       historySig = "";
-      chatStream.innerHTML = "";
+      lastEstimateKey = "";
+      lastAiBreakdown = "";
+      sendBtn.disabled = false;
+      planBtn.disabled = false;
+
       const card = document.createElement("article");
       card.className = "msg bot";
       card.innerHTML =
         '<div class="card-meta-bar"><span class="concierge-tag">✦ VOYAGE AI 專屬旅遊顧問提案</span><span style="font-size:11.5px;color:var(--ink-subtle);">已重置</span></div>' +
-        '<div class="bot-body"><p>已清除先前行程記憶！請填寫條件面板，或在下方對話框輸入您的新旅程需求。</p></div>';
-      chatStream.appendChild(card);
-      showToast("已建立新行程對話");
+        '<div class="bot-body"><p>已清空先前行程暫存與對話記憶！請填寫條件面板，或在下方對話框輸入您的新旅程需求。</p></div>';
+      chatStream.replaceChildren(card);
+
+      // 同步通知後端輪替會話識別碼並釋放暫存記憶體
+      try {
+        await fetch("/api/clear", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": csrfToken }
+        });
+      } catch (_) {}
+      updateLiveSummary();
+      showToast("已清空暫存並建立新行程");
     }
 
     function exportItinerary() {
@@ -3120,6 +3204,19 @@ def estimate_budget():
     except Exception as exc:
         logger.warning("AI 預估總預算失敗：%s", exc)
         return jsonify({"error": "AI 預估暫時無法使用"}), 502
+
+
+@app.route("/api/clear", methods=["POST"])
+@require_auth
+def clear_session_cache():
+    """點擊新行程時清空後端舊會話暫存、輪替 sid 並觸發記憶體回收。"""
+    old_sid = session.get("sid", "")
+    if old_sid:
+        _ask_rate_limiter.clear(f"ask:{_client_ip()}:{old_sid}")
+        _ask_rate_limiter.clear(f"est:{_client_ip()}:{old_sid}")
+    session["sid"] = secrets.token_hex(16)
+    gc.collect()
+    return jsonify({"ok": True})
 
 
 @app.route("/ask", methods=["POST"])
