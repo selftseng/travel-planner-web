@@ -68,6 +68,7 @@ IS_CLOUD_ENV = bool(
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 GEMINI_ESTIMATE_MODEL = os.environ.get("GEMINI_ESTIMATE_MODEL", "gemini-3.5-flash-lite").strip()
+SERPAPI_API_KEY = os.environ.get("SERPAPI_API_KEY", "").strip()
 GOOGLE_MAPS_API_KEY = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
 KAKAO_REST_API_KEY = os.environ.get("KAKAO_REST_API_KEY", "").strip()
 APP_ACCESS_PASSWORD = (
@@ -713,6 +714,106 @@ def _try_fli_python_api(
     return None
 
 
+def _search_flights_serpapi(
+    origin_airport: str,
+    destination_airport: str,
+    departure_date: str,
+    return_date: str = "",
+    adults: int = 1,
+) -> Optional[dict[str, Any]]:
+    """透過 SerpApi Google Flights 引擎即時查詢真實來回／單程航班、台幣票價與訂購連結。"""
+    if not SERPAPI_API_KEY:
+        return None
+
+    t0 = time.monotonic()
+    params: dict[str, Any] = {
+        "engine": "google_flights",
+        "api_key": SERPAPI_API_KEY,
+        "departure_id": origin_airport.upper(),
+        "arrival_id": destination_airport.upper(),
+        "outbound_date": departure_date,
+        "adults": max(1, int(adults or 1)),
+        "currency": "TWD",
+        "hl": "zh-tw",
+        "gl": "tw",
+        "type": "1" if return_date else "2",
+    }
+    if return_date:
+        params["return_date"] = return_date
+
+    try:
+        res = http_session.get("https://serpapi.com/search.json", params=params, timeout=15)
+        res.raise_for_status()
+        data = res.json()
+        if data.get("error"):
+            logger.warning("SerpApi Google Flights 回傳錯誤：%s", data.get("error"))
+            return None
+
+        raw_list = (data.get("best_flights") or []) + (data.get("other_flights") or [])
+        flights_out: list[dict[str, Any]] = []
+        for entry in raw_list[:6]:
+            if not isinstance(entry, dict):
+                continue
+            legs = entry.get("flights") or []
+            leg_summaries = []
+            for leg in legs:
+                if not isinstance(leg, dict):
+                    continue
+                dep = leg.get("departure_airport") or {}
+                arr = leg.get("arrival_airport") or {}
+                leg_summaries.append(
+                    {
+                        "airline": leg.get("airline"),
+                        "flight_number": leg.get("flight_number"),
+                        "from": dep.get("id"),
+                        "dep_time": dep.get("time"),
+                        "to": arr.get("id"),
+                        "arr_time": arr.get("time"),
+                        "duration_min": leg.get("duration"),
+                    }
+                )
+            flights_out.append(
+                {
+                    "price_twd_per_person": entry.get("price"),
+                    "total_duration_min": entry.get("total_duration"),
+                    "trip_type": entry.get("type"),
+                    "stops": max(0, len(legs) - 1),
+                    "legs": leg_summaries,
+                }
+            )
+
+        gf_url = (
+            (data.get("search_metadata") or {}).get("google_flights_url")
+            or (
+                f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
+                f"+to+{destination_airport.upper()}+on+{departure_date}"
+                + (f"+through+{return_date}" if return_date else "")
+                + "&curr=TWD&hl=zh-TW"
+            )
+        )
+        _MCP_LAST_STATUS["fli_ok"] = bool(flights_out)
+        logger.info(
+            "SerpApi Google Flights 查詢成功（%s->%s，筆數=%d，耗時=%.1fs）。",
+            origin_airport.upper(),
+            destination_airport.upper(),
+            len(flights_out),
+            time.monotonic() - t0,
+        )
+        return {
+            "source": "serpapi_google_flights",
+            "origin": origin_airport.upper(),
+            "destination": destination_airport.upper(),
+            "departure_date": departure_date,
+            "return_date": return_date,
+            "adults": max(1, int(adults or 1)),
+            "booking_search_url": gf_url,
+            "flights": flights_out,
+        }
+    except Exception as exc:
+        logger.warning("SerpApi Google Flights 呼叫失敗（%.1fs）：%s", time.monotonic() - t0, exc)
+        return None
+
+
 def search_flights_fli(
     origin_airport: str,
     destination_airport: str,
@@ -721,10 +822,16 @@ def search_flights_fli(
     adults: int = 1,
 ) -> dict[str, Any]:
     """
-    優先透過同行程 `fli` API 查詢即時 Google Flights，失敗時備援容器內 `fli-mcp`（STDIO JSON-RPC 2.0）。
-    - origin_airport / destination_airport: 3 碼 IATA 機場代碼（如 TPE、TSA、RMQ、KHH、ICN、NRT、KIX）
-    - departure_date / return_date: YYYY-MM-DD
+    查詢即時來回／單程機票與訂購連結：
+    1. 若已設定 SERPAPI_API_KEY，優先呼叫穩定的 SerpApi Google Flights API。
+    2. 否則嘗試同行程 `fli` API 與 `fli-mcp` STDIO 備援。
     """
+    serp_res = _search_flights_serpapi(
+        origin_airport, destination_airport, departure_date, return_date, adults
+    )
+    if serp_res is not None:
+        return serp_res
+
     direct = _try_fli_python_api(origin_airport, destination_airport, departure_date, return_date)
     if direct is not None:
         return direct
@@ -1994,7 +2101,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       </div>
 
       <div class="feature-pills">
-        <span class="pill">Fli 即時機票</span>
+        <span class="pill">Google Flights 機票</span>
         <span class="pill">trivago 住宿</span>
         <span class="pill">Google Routes</span>
         <span class="pill">Kakao 韓國分流</span>
@@ -2704,6 +2811,7 @@ def health():
             "status": "ok",
             "services": {
                 "gemini_configured": bool(GEMINI_API_KEY),
+                "serpapi_configured": bool(SERPAPI_API_KEY),
                 "google_maps_configured": bool(GOOGLE_MAPS_API_KEY),
                 "kakao_mobility_configured": bool(KAKAO_REST_API_KEY),
                 "password_protected": bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
