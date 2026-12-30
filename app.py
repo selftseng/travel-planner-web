@@ -93,8 +93,8 @@ if not APP_ACCESS_PASSWORD:
         APP_ACCESS_PASSWORD = "travel2027"
         logger.warning("未設定 APP_ACCESS_PASSWORD，目前本機使用預設密碼 travel2027（正式環境請務必透過環境變數覆寫）。")
 TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp").strip()
-AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "85"))
-MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "10"))
+AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "50"))
+MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "8"))
 GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "LOW").strip().upper()
 MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "6"))
 MAX_HISTORY_ITEM_CHARS = int(os.environ.get("MAX_HISTORY_ITEM_CHARS", "4000"))
@@ -536,7 +536,7 @@ async def _try_open_fli_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
     except Exception as exc:
         logger.warning("Fli MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
         try:
-            await sub.aclose()
+            await asyncio.wait_for(sub.aclose(), timeout=2.0)
         except Exception:
             pass
         return None
@@ -558,7 +558,7 @@ async def _try_open_trivago_mcp(stack: AsyncExitStack) -> Optional[ClientSession
     except Exception as exc:
         logger.warning("trivago MCP 連線逾時或失敗，將優雅降級（%.1fs）：%s", time.monotonic() - t0, exc)
         try:
-            await sub.aclose()
+            await asyncio.wait_for(sub.aclose(), timeout=2.0)
         except Exception:
             pass
         return None
@@ -750,23 +750,14 @@ def _build_thinking_config(level: str) -> Optional[Any]:
         return None
 
 
-async def run_travel_agent(
-    history: list[dict[str, str]],
+def _prepare_agent_prompt(
     user_query: str,
-    mode: str = "chat",
-    selected_flight: str = "",
-    trip_meta: Optional[dict[str, str]] = None,
-) -> str:
-    if client is None:
-        raise RuntimeError("GEMINI_API_KEY 未設定")
-
-    formatted_history = [
-        types.Content(role=item["role"], parts=[types.Part.from_text(text=item["text"])])
-        for item in history[-(MAX_HISTORY_TURNS * 2) :]
-    ]
-
+    mode: str,
+    selected_flight: str,
+    trip_meta: Optional[dict[str, str]],
+) -> Tuple[str, str, Optional[str]]:
+    """依模式組裝靜態系統補充指令與使用者資料區塊，若總預算扣機票不足直接回傳提示。"""
     meta = trip_meta or {}
-    # 嚴格分離系統指令與使用者資料：不將任何使用者輸入拼進 system_instruction（防 System Prompt Injection）
     static_mode_instruction = ""
     effective_user_query = user_query
 
@@ -786,9 +777,8 @@ async def run_travel_agent(
             checkout=checkout_str,
             days_str=days_str,
         )
-        # 若總預算扣除所選來回機票後已不足住宿，直接回傳明確提示
         if shortfall_reply:
-            return shortfall_reply
+            return "", "", shortfall_reply
 
         flight_hint = _analyze_flight_schedule(
             safe_flight,
@@ -818,8 +808,64 @@ async def run_travel_agent(
             '並在最末端附上 ```flights_json 區塊（純 JSON 陣列，最多 4 筆，標籤需含去回程班次、時間與每人來回票價），例如：'
             '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]。'
         )
+    return static_mode_instruction, effective_user_query, None
 
-    # 在同一個 Task 內安全開啟並釋放 MCP 連線（避免 anyio 跨 Task 死鎖，且單邊失敗可優雅降級）
+
+def _run_sync_fallback_plan(
+    history: list[dict[str, str]],
+    static_mode_instruction: str,
+    effective_user_query: str,
+) -> str:
+    """
+    同步快速降級備援（直接於 Flask 執行緒呼叫 Gemini，不依賴外部 MCP 子行程或 async 迴圈）。
+    確保即使外部 Fli／trivago MCP 逾時或被雲端 IP 阻擋，仍能於 10 秒內回傳完整預估規劃。
+    """
+    if client is None:
+        raise RuntimeError("GEMINI_API_KEY 未設定")
+
+    t0 = time.monotonic()
+    contents = [
+        types.Content(role=item["role"], parts=[types.Part.from_text(text=item["text"])])
+        for item in history[-(MAX_HISTORY_TURNS * 2) :]
+    ]
+    contents.append(types.Content(role="user", parts=[types.Part.from_text(text=effective_user_query)]))
+
+    fb_kwargs: dict[str, Any] = {
+        "system_instruction": (
+            SYSTEM_PROMPT
+            + static_mode_instruction
+            + "\n\n【重要說明】目前外部即時機票／住宿比價服務（Fli／trivago MCP）連線較慢或暫時逾時，"
+            "請直接依你的專業旅遊知識與合理市價，提供完整、清晰且實用的預估參考來回航班、訂房建議與交通動線，"
+            "並在開頭以引用區塊（`> 💡 ...`）誠實註明「外部即時比價暫時逾時，以下先提供預估參考方案」。"
+        ),
+        "temperature": 0.3,
+    }
+    tc = _build_thinking_config(GEMINI_THINKING_LEVEL)
+    if tc is not None:
+        fb_kwargs["thinking_config"] = tc
+
+    resp = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(**fb_kwargs),
+    )
+    logger.info("同步快速降級備援完成（耗時=%.1fs）。", time.monotonic() - t0)
+    return (resp.text or "").strip()
+
+
+async def run_travel_agent(
+    history: list[dict[str, str]],
+    static_mode_instruction: str,
+    effective_user_query: str,
+) -> str:
+    if client is None:
+        raise RuntimeError("GEMINI_API_KEY 未設定")
+
+    formatted_history = [
+        types.Content(role=item["role"], parts=[types.Part.from_text(text=item["text"])])
+        for item in history[-(MAX_HISTORY_TURNS * 2) :]
+    ]
+
     t_start = time.monotonic()
     gen_config_kwargs: dict[str, Any] = {
         "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
@@ -832,60 +878,41 @@ async def run_travel_agent(
     if tc is not None:
         gen_config_kwargs["thinking_config"] = tc
 
+    stack = AsyncExitStack()
     try:
-        async with AsyncExitStack() as stack:
-            fli_sess = await _try_open_fli_mcp(stack)
-            tri_sess = await _try_open_trivago_mcp(stack)
-            mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
+        fli_sess = await _try_open_fli_mcp(stack)
+        tri_sess = await _try_open_trivago_mcp(stack)
+        mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
 
-            tools_list: list[Any] = [
-                *[s for s in (fli_sess, tri_sess) if s is not None],
-                get_place_location,
-                get_smart_transit_route,
-                get_local_transit_route,
-                get_korea_transit_route,
-            ]
-            logger.info(
-                "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
-                GEMINI_MODEL,
-                len(tools_list),
-                time.monotonic() - t_start,
-            )
-            chat = client.aio.chats.create(
-                model=GEMINI_MODEL,
-                history=formatted_history,
-                config=types.GenerateContentConfig(tools=tools_list, **gen_config_kwargs),
-            )
-            primary_budget = max(25.0, min(55.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 22.0))
-            async with asyncio.timeout(primary_budget):
-                response = await chat.send_message(effective_user_query)
-            logger.info("Gemini 回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-            return (response.text or "").strip()
-    except TimeoutError:
-        logger.warning(
-            "外部 MCP 即時查詢超過 %.1fs 逾時，改以快速降級模式回覆。",
+        tools_list: list[Any] = [
+            *[s for s in (fli_sess, tri_sess) if s is not None],
+            get_place_location,
+            get_smart_transit_route,
+            get_local_transit_route,
+            get_korea_transit_route,
+        ]
+        logger.info(
+            "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
+            GEMINI_MODEL,
+            len(tools_list),
             time.monotonic() - t_start,
         )
-        fb_kwargs: dict[str, Any] = {
-            "system_instruction": (
-                SYSTEM_PROMPT
-                + static_mode_instruction
-                + "\n\n【注意】目前外部即時機票／住宿比價連線逾時，請直接依你的旅遊知識提供清楚的「預估參考方案」，"
-                "並在開頭以引用區塊註明「目前外部即時比價服務回應較慢，以下先提供預估參考航班、住宿與交通建議」。"
-            ),
-            "temperature": 0.3,
-        }
-        if tc is not None:
-            fb_kwargs["thinking_config"] = tc
-        fallback_chat = client.aio.chats.create(
+        chat = client.aio.chats.create(
             model=GEMINI_MODEL,
             history=formatted_history,
-            config=types.GenerateContentConfig(**fb_kwargs),
+            config=types.GenerateContentConfig(tools=tools_list, **gen_config_kwargs),
         )
-        async with asyncio.timeout(20.0):
-            fb_resp = await fallback_chat.send_message(effective_user_query)
-        logger.info("快速降級模式回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-        return (fb_resp.text or "").strip()
+        primary_budget = max(20.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 4.0)
+        async with asyncio.timeout(primary_budget):
+            response = await chat.send_message(effective_user_query)
+        logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
+        return (response.text or "").strip()
+    finally:
+        # 嚴格限制清理最多 3 秒，絕不讓 MCP 關閉卡死整個請求
+        try:
+            await asyncio.wait_for(stack.aclose(), timeout=3.0)
+        except Exception:
+            pass
 
 
 # ==========================================
@@ -2443,11 +2470,31 @@ def ask():
     if not sig_valid:
         return jsonify({"error": "對話紀錄簽章驗證失敗，請點擊「新行程」後重試。"}), 400
 
-    try:
-        answer = mcp_pool.run(
-            run_travel_agent(history, user_query, mode, selected_flight, trip_meta),
-            timeout=AGENT_TIMEOUT_SEC,
+    static_mode_instruction, effective_user_query, shortfall_reply = _prepare_agent_prompt(
+        user_query, mode, selected_flight, trip_meta
+    )
+    if shortfall_reply:
+        updated_history = _normalize_history(
+            [*history, {"role": "user", "text": user_query}, {"role": "model", "text": shortfall_reply}]
         )
+        return jsonify(
+            {
+                "answer": shortfall_reply,
+                "history": updated_history,
+                "history_sig": _sign_history(updated_history, sid),
+            }
+        )
+
+    try:
+        try:
+            answer = mcp_pool.run(
+                run_travel_agent(history, static_mode_instruction, effective_user_query),
+                timeout=AGENT_TIMEOUT_SEC,
+            )
+        except TimeoutError:
+            logger.warning("主 MCP 查詢超過 %ss 逾時，立即切換至同步快速降級備援。", AGENT_TIMEOUT_SEC)
+            answer = _run_sync_fallback_plan(history, static_mode_instruction, effective_user_query)
+
         updated_history = _normalize_history(
             [*history, {"role": "user", "text": user_query}, {"role": "model", "text": answer}]
         )
@@ -2458,8 +2505,6 @@ def ask():
                 "history_sig": _sign_history(updated_history, sid),
             }
         )
-    except TimeoutError:
-        return jsonify({"error": "查詢逾時，請縮小條件後重試。"}), 504
     except Exception as exc:
         logger.exception("Agent execution failed: %s", exc)
         return jsonify({"error": "工具執行失敗，請稍後再試。"}), 500
