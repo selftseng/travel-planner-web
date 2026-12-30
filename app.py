@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from functools import wraps
 from typing import Any, Optional, Tuple
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import requests
 from flask import Flask, jsonify, render_template_string, request, session
@@ -573,6 +573,50 @@ def get_smart_transit_route(
 _MCP_LAST_STATUS: dict[str, bool] = {"fli_ok": False, "trivago_ok": False}
 
 
+def _clean_trivago_url(url: Any) -> str:
+    """
+    清理 trivago deal_url 中極長的高熵追蹤參數（例如 cds=...），保留飯店與日期查詢參數（cip、currencyCode、search），
+    避免輕量模型逐字複製超長亂碼 Token 時觸發字元重複退化（亂碼迴圈）。
+    """
+    u = str(url or "").strip()
+    if not u:
+        return ""
+    try:
+        parts = urlsplit(u)
+        if parts.scheme not in ("http", "https") or not parts.netloc:
+            return ""
+        drop_keys = {"cds", "tc", "sid", "clickid", "click_id"}
+        kept_params = [
+            (k, v)
+            for k, v in parse_qsl(parts.query, keep_blank_values=False)
+            if k.lower() not in drop_keys
+            and not k.lower().startswith("utm_")
+            and len(v) <= 90
+        ]
+        clean_query = urlencode(kept_params, doseq=True)
+        return urlunsplit(("https", parts.netloc, parts.path, clean_query, ""))
+    except Exception:
+        return u[:180]
+
+
+def _sanitize_llm_output(text: str) -> str:
+    """清除模型偶發的長網址高熵退化亂碼（如重複緬甸文或無限重複字元），並修補未閉合的 Markdown 連結。"""
+    if not text:
+        return ""
+    # 1. 移除連結中殘留的 &cds=... 高熵追蹤參數與後續異常字元
+    cleaned = re.sub(r"&cds=[^\s)\]]+", "", text)
+    # 2. 移除模型退化產生的異常緬甸文／重複字元迴圈（連續 4 字以上緬甸文或 1~6 字重複 12 次以上）
+    cleaned = re.sub(r"[\u1000-\u109F]{4,}", "", cleaned)
+    cleaned = re.sub(r"([^\s]{1,6})\1{11,}", "", cleaned)
+    # 3. 修補因亂碼被截斷而未閉合的 Markdown 連結（例如 [前往 trivago 預訂](https://... 缺少右括號）
+    cleaned = re.sub(
+        r"(\[[^\]\n]{1,60}\]\(https://[^\s)\]]+)(?=\s|$)",
+        r"\1)",
+        cleaned,
+    )
+    return cleaned.strip()
+
+
 def search_hotels_trivago(
     query: str,
     arrival: str,
@@ -648,7 +692,7 @@ def search_hotels_trivago(
                                 "advertiser": best_deal.get("advertiser"),
                                 "price_per_night": best_deal.get("price_per_night"),
                                 "price_per_stay": best_deal.get("price_per_stay"),
-                                "booking_url": best_deal.get("deal_url"),
+                                "booking_url": _clean_trivago_url(best_deal.get("deal_url")),
                                 "tags": attrs,
                             }
                         )
@@ -1698,7 +1742,7 @@ def run_travel_agent(
 
     response = _call_with_503_retry(_invoke)
     logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-    return (response.text or "").strip()
+    return _sanitize_llm_output(response.text or "")
 
 
 # ==========================================
@@ -3776,7 +3820,7 @@ def compile_plan():
                 config=types.GenerateContentConfig(**kwargs),
             )
         )
-        plan_md = (resp.text or "").strip()
+        plan_md = _sanitize_llm_output(resp.text or "")
         if not plan_md:
             return jsonify({"error": "AI 未產生彙整內容"}), 502
         return jsonify({"plan_markdown": plan_md})
