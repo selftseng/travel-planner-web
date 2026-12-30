@@ -1702,6 +1702,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js" crossorigin="anonymous"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js" crossorigin="anonymous"></script>
   <style>
     /* 選項 A：精品旅遊雜誌編輯風（Editorial Luxury Travel）設計代幣 */
     :root {
@@ -2188,55 +2189,71 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       flex: 1; overflow-y: auto; padding: 24px 16px 40px; -webkit-overflow-scrolling: touch;
     }
     .pdf-sheet {
-      max-width: 820px; margin: 0 auto; background: #ffffff; color: #1D2A23;
-      border-radius: 14px; padding: 34px 40px; box-shadow: 0 18px 48px rgba(0,0,0,0.28);
-      line-height: 1.8; font-size: 14.5px;
+      width: 100%; max-width: 760px; margin: 0 auto; background: #ffffff; color: #1D2A23;
+      border-radius: 14px; padding: 28px 30px; box-shadow: 0 18px 48px rgba(0,0,0,0.28);
+      line-height: 1.75; font-size: 13.5px;
+      overflow-wrap: anywhere; word-break: break-word;
     }
+    .pdf-sheet * { max-width: 100%; box-sizing: border-box; }
     .pdf-sheet-head {
-      border-bottom: 2px solid #1E4335; padding-bottom: 14px; margin-bottom: 20px;
+      border-bottom: 2px solid #1E4335; padding-bottom: 12px; margin-bottom: 16px;
     }
     .pdf-sheet-kicker {
-      font-size: 10.5px; font-weight: 700; letter-spacing: 0.16em; color: #A67C37; margin-bottom: 4px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.16em; color: #A67C37; margin-bottom: 4px;
     }
-    .pdf-sheet h1 { font-family: "Noto Serif TC", serif; font-size: 24px; margin: 0 0 8px; color: #1D2A23; }
-    .pdf-meta-line { font-size: 12.5px; color: #55635B; }
+    .pdf-sheet h1 { font-family: "Noto Serif TC", serif; font-size: 21px; margin: 0 0 6px; color: #1D2A23; line-height: 1.35; }
+    .pdf-meta-line { font-size: 12px; color: #55635B; line-height: 1.5; }
     .pdf-sheet h2 {
-      font-family: "Noto Serif TC", serif; font-size: 17px; color: #1E4335;
-      border-bottom: 1px solid #E5DEC9; padding-bottom: 5px; margin: 22px 0 10px;
+      font-family: "Noto Serif TC", serif; font-size: 16px; color: #1E4335;
+      border-bottom: 1px solid #E5DEC9; padding-bottom: 4px; margin: 18px 0 8px;
       break-after: avoid; page-break-after: avoid;
     }
     .pdf-sheet h3 {
-      font-family: "Noto Serif TC", serif; font-size: 15px; color: #B85D3B;
-      margin: 16px 0 6px; break-after: avoid; page-break-after: avoid;
+      font-family: "Noto Serif TC", serif; font-size: 14px; color: #B85D3B;
+      margin: 14px 0 6px; break-after: avoid; page-break-after: avoid;
     }
-    .pdf-sheet a { color: #1E4335; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+    .pdf-sheet p { margin: 5px 0; }
+    .pdf-sheet a {
+      color: #1E4335; font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+      overflow-wrap: anywhere; word-break: break-word;
+    }
     .pdf-sheet blockquote {
-      margin: 12px 0; padding: 10px 14px; background: #FAF3EE;
-      border-left: 3px solid #B85D3B; border-radius: 0 8px 8px 0; font-size: 13.5px;
+      margin: 10px 0; padding: 9px 12px; background: #FAF3EE;
+      border-left: 3px solid #B85D3B; border-radius: 0 8px 8px 0; font-size: 12.5px;
       break-inside: avoid; page-break-inside: avoid;
     }
     .pdf-sheet table {
-      width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px;
+      width: 100%; max-width: 100%; table-layout: fixed;
+      border-collapse: collapse; margin: 10px 0; font-size: 11.5px;
       border-top: 1.5px solid #1D2A23; border-bottom: 1px solid #D4CBB3;
       break-inside: avoid; page-break-inside: avoid;
     }
     .pdf-sheet th {
-      background: #FAF8F3; color: #55635B; text-align: left; padding: 8px 10px;
-      border-bottom: 1px solid #E5DEC9; font-size: 12px;
+      background: #FAF8F3; color: #55635B; text-align: left; padding: 6px 7px;
+      border-bottom: 1px solid #E5DEC9; font-size: 11px;
+      white-space: normal; word-break: break-word; overflow-wrap: anywhere;
     }
-    .pdf-sheet td { padding: 8px 10px; border-bottom: 1px solid #E5DEC9; color: #1D2A23; }
-    .pdf-sheet ul, .pdf-sheet ol { padding-left: 1.35em; margin: 6px 0; }
-    .pdf-sheet li { margin: 4px 0; }
+    .pdf-sheet td {
+      padding: 6px 7px; border-bottom: 1px solid #E5DEC9; color: #1D2A23;
+      white-space: normal; word-break: break-word; overflow-wrap: anywhere; vertical-align: top;
+    }
+    .pdf-sheet pre {
+      white-space: pre-wrap; word-break: break-word; background: #f3efe6;
+      padding: 8px 10px; border-radius: 6px; font-size: 11.5px;
+    }
+    .pdf-sheet ul, .pdf-sheet ol { padding-left: 1.3em; margin: 5px 0; }
+    .pdf-sheet li { margin: 3px 0; }
 
     @media (max-width: 767px) {
-      .pdf-sheet { padding: 20px 16px; border-radius: 10px; font-size: 13.5px; }
-      .pdf-bar { padding: 8px 12px; }
-      .pdf-bar-title { font-size: 13.5px; }
+      .pdf-sheet { padding: 16px 14px; border-radius: 10px; font-size: 12.5px; }
+      .pdf-bar { padding: 8px 10px; flex-wrap: wrap; }
+      .pdf-bar-title { font-size: 13px; width: 100%; }
+      .pdf-bar-actions { width: 100%; justify-content: flex-end; }
     }
 
-    @page { size: A4; margin: 14mm 14mm; }
+    @page { size: A4 portrait; margin: 12mm; }
     @media print {
-      html, body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
+      html, body { height: auto !important; overflow: visible !important; background: #ffffff !important; width: 100% !important; }
       header, .mobile-summary-bar, .workspace, .modal-backdrop, .toast, .pdf-bar { display: none !important; }
       .pdf-overlay {
         position: static !important; display: block !important; background: #ffffff !important;
@@ -2244,9 +2261,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       .pdf-scroll { padding: 0 !important; overflow: visible !important; }
       .pdf-sheet {
-        max-width: 100% !important; box-shadow: none !important; border-radius: 0 !important;
-        padding: 0 !important; margin: 0 !important;
+        width: 100% !important; max-width: 100% !important; box-shadow: none !important;
+        border-radius: 0 !important; padding: 0 !important; margin: 0 !important;
+        font-size: 11.5pt !important;
       }
+      .pdf-sheet table { width: 100% !important; table-layout: fixed !important; font-size: 9.5pt !important; }
+      .pdf-sheet th, .pdf-sheet td { padding: 5px 6px !important; }
       .pdf-sheet a { color: #1E4335 !important; text-decoration: underline !important; }
     }
 
@@ -2533,9 +2553,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <div id="pdf-overlay" class="pdf-overlay" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
     <div class="pdf-bar">
-      <div id="pdf-modal-title" class="pdf-bar-title">📄 完整旅遊計畫 PDF 預覽（已保留所有網頁超連結）</div>
+      <div id="pdf-modal-title" class="pdf-bar-title">📄 完整旅遊計畫 PDF 預覽（已保留超連結）</div>
       <div class="pdf-bar-actions">
-        <button class="btn-primary" style="min-height:36px;padding:6px 16px;font-size:13px;" type="button" onclick="window.print()">下載／列印 PDF</button>
+        <button id="pdf-share-btn" class="btn-primary" style="min-height:36px;padding:6px 14px;font-size:12.5px;" type="button" onclick="shareOrDownloadPdf()">📤 分享／傳 LINE (PDF)</button>
+        <button class="nav-btn" type="button" onclick="window.print()">🖨️ 列印</button>
         <button class="nav-btn" type="button" onclick="closePdfPreview()">✕ 返回</button>
       </div>
     </div>
@@ -3250,13 +3271,75 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         sheet.querySelector(".pdf-sheet-body").innerHTML = safeHtml;
 
         document.getElementById("pdf-overlay").classList.add("open");
-        // 延遲一點讓字體與排版就緒後自動彈出儲存 PDF 視窗
-        setTimeout(() => { window.print(); }, 350);
+        showToast("已產生完整旅遊計畫預覽，可點「分享／傳 LINE (PDF)」直接傳送檔案！");
       } catch (err) {
         showToast("彙整 PDF 失敗：" + (err?.message || "請稍後再試"));
       } finally {
         if (btn) btn.disabled = false;
         if (labelEl) labelEl.textContent = origLabel;
+      }
+    }
+
+    async function shareOrDownloadPdf() {
+      const sheet = document.getElementById("pdf-sheet");
+      const shareBtn = document.getElementById("pdf-share-btn");
+      if (!sheet) return;
+      if (typeof window.html2pdf !== "function") {
+        showToast("PDF 產生器載入中，改用系統列印另存 PDF");
+        window.print();
+        return;
+      }
+
+      const dest = (getCurrentDest() || "旅遊計畫").replace(/[\\/:*?"<>|]/g, "");
+      const stamp = new Date().toISOString().slice(0, 10);
+      const filename = `${dest}_完整旅遊計畫_${stamp}.pdf`;
+
+      if (shareBtn) {
+        shareBtn.disabled = true;
+        shareBtn.textContent = "⏳ 製作 PDF 檔案中…";
+      }
+      try {
+        const opt = {
+          margin: [10, 10, 10, 10],
+          filename,
+          image: { type: "jpeg", quality: 0.96 },
+          html2canvas: { scale: 2, useCORS: true, logging: false, windowWidth: 760 },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+          pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "blockquote", "h2", "h3"] },
+          enableLinks: true
+        };
+        const pdfBlob = await window.html2pdf().set(opt).from(sheet).outputPdf("blob");
+        const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+
+        // 手機（iOS Safari / Android Chrome）支援原生檔案分享，可直接點選 LINE 傳送 PDF
+        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          await navigator.share({
+            files: [pdfFile],
+            title: `${dest} 完整旅遊計畫`,
+            text: `這是我用 Voyage AI 整理的 ${dest} 完整旅遊計畫 PDF（內含航班、住宿與景點連結）`
+          });
+          showToast("已開啟系統分享選單");
+        } else {
+          // 桌機或不支援原生檔案分享之瀏覽器：直接下載 PDF 檔案
+          const url = URL.createObjectURL(pdfBlob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          showToast("已下載 PDF 檔案，可直接拖曳傳送至 LINE！");
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        showToast("產生 PDF 失敗，改以系統列印另存：" + (err?.message || ""));
+        window.print();
+      } finally {
+        if (shareBtn) {
+          shareBtn.disabled = false;
+          shareBtn.textContent = "📤 分享／傳 LINE (PDF)";
+        }
       }
     }
   </script>
