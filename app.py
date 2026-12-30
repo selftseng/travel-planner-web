@@ -292,8 +292,52 @@ def _verify_history(raw_history: Any, signature: str, sid: str) -> Tuple[list[di
 # ==========================================
 # 2. 地圖與智慧交通分流工具（Google Maps + Kakao Mobility）
 # ==========================================
+def _validate_https_url(url: str) -> str:
+    """
+    驗證外部連結是否具備有效 HTTPS 憑證（verify=True，限時 2.5 秒）：
+    - 若為 http:// 嘗試升級 https:// 並檢查憑證；
+    - 憑證無效、過期或無法安全連線時回傳空字串，讓系統自動改用 Google Maps 等安全連結。
+    """
+    u = (url or "").strip()
+    if not u:
+        return ""
+    if u.lower().startswith("http://"):
+        u = "https://" + u[7:]
+    if not u.lower().startswith("https://"):
+        return ""
+    # 大型官方平台（Google / trivago / Kakao）免重複探測
+    trusted_hosts = (
+        "google.com", "maps.google.com", "maps.app.goo.gl",
+        "trivago.com", "trivago.com.tw", "map.kakao.com",
+    )
+    try:
+        host = u.split("://", 1)[1].split("/", 1)[0].lower()
+        if any(host == th or host.endswith("." + th) for th in trusted_hosts):
+            return u
+    except Exception:
+        return ""
+
+    try:
+        r = http_session.head(
+            u,
+            timeout=2.5,
+            allow_redirects=True,
+            verify=True,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; VoyageAI/1.0)"},
+        )
+        final_url = (r.url or u).strip()
+        if not final_url.lower().startswith("https://"):
+            return ""
+        # 部分網站不支援 HEAD 回 405，但能走到這裡代表 TLS/SSL 憑證已通過驗證
+        if r.status_code < 400 or r.status_code in (403, 405):
+            return final_url
+        return ""
+    except Exception:
+        return ""
+
+
 def get_place_location(place_name: str, max_results: int = 5) -> dict[str, Any]:
-    """透過 Google Places API (New) 查詢全球景點、餐廳、飯店的精確座標與評分。"""
+    """透過 Google Places API (New) 查詢全球景點、餐廳、飯店的精確座標與評分，並過濾無效 SSL 官網。"""
     if not GOOGLE_MAPS_API_KEY:
         return {"error": "未設定 GOOGLE_MAPS_API_KEY"}
     headers = {
@@ -312,7 +356,22 @@ def get_place_location(place_name: str, max_results: int = 5) -> dict[str, Any]:
     try:
         res = http_session.post(GOOGLE_PLACES_TEXT_SEARCH_URL, json=payload, headers=headers, timeout=10)
         res.raise_for_status()
-        return res.json()
+        data = res.json()
+        places = data.get("places") or []
+        if places:
+            with ThreadPoolExecutor(max_workers=min(6, len(places))) as pool:
+                futs = {
+                    idx: pool.submit(_validate_https_url, p.get("websiteUri", ""))
+                    for idx, p in enumerate(places)
+                    if isinstance(p, dict) and p.get("websiteUri")
+                }
+                for idx, fut in futs.items():
+                    safe_site = fut.result()
+                    if safe_site:
+                        places[idx]["websiteUri"] = safe_site
+                    else:
+                        places[idx].pop("websiteUri", None)
+        return data
     except Exception as exc:
         logger.warning("Places API error: %s", exc)
         return {"error": "地點查詢失敗"}
@@ -1426,18 +1485,26 @@ def search_travel_blogs(query: str, max_results: int = 6) -> dict[str, Any]:
         res = http_session.get("https://serpapi.com/search.json", params=params, timeout=12)
         res.raise_for_status()
         data = res.json()
+        raw_items = [
+            item
+            for item in (data.get("organic_results") or [])[:max_results]
+            if isinstance(item, dict) and item.get("link")
+        ]
         articles = []
-        for item in (data.get("organic_results") or [])[:max_results]:
-            if not isinstance(item, dict) or not item.get("link"):
-                continue
-            articles.append(
-                {
-                    "title": item.get("title", ""),
-                    "url": item.get("link", ""),
-                    "snippet": (item.get("snippet") or "")[:140],
-                }
-            )
-        logger.info("SerpApi 旅遊部落格查詢完成（query=%s，筆數=%d，耗時=%.1fs）。", query, len(articles), time.monotonic() - t0)
+        if raw_items:
+            with ThreadPoolExecutor(max_workers=min(6, len(raw_items))) as pool:
+                futs = [pool.submit(_validate_https_url, it.get("link", "")) for it in raw_items]
+                for it, fut in zip(raw_items, futs):
+                    safe_url = fut.result()
+                    if safe_url:
+                        articles.append(
+                            {
+                                "title": it.get("title", ""),
+                                "url": safe_url,
+                                "snippet": (it.get("snippet") or "")[:140],
+                            }
+                        )
+        logger.info("SerpApi 旅遊部落格查詢完成（query=%s，通過 SSL 筆數=%d，耗時=%.1fs）。", query, len(articles), time.monotonic() - t0)
         return {"source": "serpapi_blogs", "query": query, "articles": articles}
     except Exception as exc:
         logger.warning("SerpApi 部落格查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
@@ -2459,12 +2526,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     let chatHistory = [];
     let historySig = "";
 
-    // DOMPurify 安全鉤子：強制外部連結僅允許 http(s) 並加上 noopener noreferrer
+    // DOMPurify 安全鉤子：強制外部連結僅允許安全 https:// 並加上 noopener noreferrer
     if (window.DOMPurify) {
       DOMPurify.addHook("afterSanitizeAttributes", (node) => {
         if (node.tagName === "A") {
-          const href = node.getAttribute("href") || "";
-          if (!/^https?:\/\//i.test(href)) {
+          const href = (node.getAttribute("href") || "").trim();
+          if (!/^https:\/\//i.test(href)) {
             node.removeAttribute("href");
           } else {
             node.setAttribute("target", "_blank");
