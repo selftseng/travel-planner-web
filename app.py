@@ -124,9 +124,8 @@ if _secure_env is not None:
 else:
     app.config["SESSION_COOKIE_SECURE"] = IS_CLOUD_ENV
 
-app.config["PERMANENT_SESSION_LIFETIME"] = int(
-    os.environ.get("SESSION_LIFETIME_SEC", str(12 * 3600))
-)
+IDLE_TIMEOUT_SEC = int(os.environ.get("IDLE_TIMEOUT_SEC", str(20 * 60)))
+app.config["PERMANENT_SESSION_LIFETIME"] = IDLE_TIMEOUT_SEC
 
 # 共用 HTTP 連線池（減少重複 TLS 握手延遲）
 http_session = requests.Session()
@@ -231,12 +230,22 @@ def _is_password_valid(provided: str) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), APP_ACCESS_PASSWORD.encode("utf-8"))
 
 
-def _is_authenticated() -> bool:
+def _is_authenticated(touch: bool = False) -> bool:
+    """驗證是否已登入且未超過 20 分鐘閒置上限；逾時則立即清除 Session 強制登出。"""
     if AUTH_LOCKED_NO_PASSWORD:
         return False
     if not APP_ACCESS_PASSWORD:
         return True
-    return session.get("authenticated") is True
+    if session.get("authenticated") is not True:
+        return False
+    now = time.time()
+    last_active = float(session.get("last_active") or 0)
+    if last_active <= 0 or (now - last_active) > IDLE_TIMEOUT_SEC:
+        session.clear()
+        return False
+    if touch:
+        session["last_active"] = now
+    return True
 
 
 def require_auth(fn):
@@ -244,8 +253,8 @@ def require_auth(fn):
     def wrapper(*args, **kwargs):
         if not _is_csrf_valid():
             return jsonify({"error": "CSRF 驗證失敗，請重新整理頁面。"}), 403
-        if not _is_authenticated():
-            return jsonify({"error": "尚未登入或 Session 已逾時，請先輸入存取密碼。"}), 401
+        if not _is_authenticated(touch=True):
+            return jsonify({"error": "閒置逾時（超過 20 分鐘）或尚未登入，請重新輸入存取密碼。"}), 401
         return fn(*args, **kwargs)
 
     return wrapper
@@ -1815,7 +1824,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .korea-badge.show { display: inline-flex; }
     .kr-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
-    .header-actions { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+    .header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; flex-shrink: 0; margin-left: auto; }
     .nav-btn {
       background: var(--surface); color: var(--ink);
       border: 1px solid var(--border-strong);
@@ -2386,12 +2395,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
         <span class="btn-label">新行程</span>
       </button>
-      {% if require_password %}
-      <button id="logout-btn" class="nav-btn" type="button" onclick="logoutSession()" style="display:none;" aria-label="登出">
-        <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
-        <span class="btn-label">登出</span>
-      </button>
-      {% endif %}
     </div>
   </header>
 
@@ -2569,6 +2572,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   <script>
     const REQUIRE_PASSWORD = {{ "true" if require_password else "false" }};
+    const IDLE_TIMEOUT_MS = {{ idle_timeout_ms }};
     const KOREA_RE = /(韓國|南韓|首爾|釜山|濟州|仁川|大邱|明洞|弘大|江南|korea|seoul|busan|jeju|incheon|icn|gmp|pus|cju)/i;
     let csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
     const chatBox = document.getElementById("chat-box");
@@ -2814,13 +2818,57 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (meta) meta.setAttribute("content", csrfToken);
     }
 
+    let idleTimer = null;
+    let lastActivityPing = 0;
+
+    function resetIdleTimer() {
+      if (!REQUIRE_PASSWORD || !isAuthenticatedClient) return;
+      const now = Date.now();
+      if (idleTimer && now - lastActivityPing < 5000) return;
+      lastActivityPing = now;
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(forceIdleLogout, IDLE_TIMEOUT_MS);
+    }
+
+    async function forceIdleLogout() {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+      if (!isAuthenticatedClient) return;
+      try {
+        const res = await fetch("/auth/logout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": csrfToken }
+        });
+        const data = await res.json().catch(() => ({}));
+        syncCsrfToken(data.csrf_token);
+      } catch (_) {}
+      chatHistory.length = 0;
+      chatHistory = [];
+      historySig = "";
+      closePdfPreview();
+      toggleSidebar(false);
+      setAuthUI(false);
+      const errEl = document.getElementById("login-error");
+      if (errEl) errEl.textContent = "已閒置超過 20 分鐘，系統已自動登出，請重新輸入存取密碼。";
+      showToast("閒置超過 20 分鐘，已強制登出");
+    }
+
+    ["click", "keydown", "input", "touchstart", "scroll"].forEach((evt) => {
+      window.addEventListener(evt, resetIdleTimer, { passive: true });
+    });
+
     function setAuthUI(authenticated) {
       isAuthenticatedClient = Boolean(authenticated) || !REQUIRE_PASSWORD;
       const modal = document.getElementById("login-modal");
-      const logoutBtn = document.getElementById("logout-btn");
       if (modal) modal.classList.toggle("open", REQUIRE_PASSWORD && !authenticated);
-      if (logoutBtn) logoutBtn.style.display = authenticated ? "inline-flex" : "none";
-      if (isAuthenticatedClient) scheduleAiBudgetEstimate();
+      if (isAuthenticatedClient) {
+        resetIdleTimer();
+        scheduleAiBudgetEstimate();
+      } else {
+        clearTimeout(idleTimer);
+        idleTimer = null;
+      }
     }
 
     async function checkAuthStatus() {
@@ -3385,6 +3433,7 @@ def index():
             HTML_TEMPLATE,
             require_password=bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
             csrf_token=csrf_token,
+            idle_timeout_ms=IDLE_TIMEOUT_SEC * 1000,
         )
     )
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -3455,6 +3504,7 @@ def auth_login():
     session.clear()
     session.permanent = True
     session["authenticated"] = True
+    session["last_active"] = time.time()
     _ensure_session_sid()
     new_csrf = _ensure_csrf_token()
     resp = jsonify({"authenticated": True, "csrf_token": new_csrf})
