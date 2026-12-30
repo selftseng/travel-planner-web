@@ -725,7 +725,7 @@ def _compute_hotel_budget_from_total(
 SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精品旅遊規劃與比價顧問，具備機票搜尋（Fli MCP）、全網飯店比價（trivago MCP）與跨國智慧交通規劃能力。
 請嚴格遵循以下規劃與排版邏輯，讓輸出在桌機、平板與手機上皆清晰易讀：
 1. 【上下文理解】：結合歷史對話紀錄回答使用者的追問。
-2. 【查來回機票】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
+2. 【查來回機票（出發地優先）】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，**務必優先以使用者選定的出發地機場搜尋**（台北優先 TPE／TSA、台中優先 RMQ、高雄優先 KHH；若該出發地無直飛航班，請先明確告知，再提供轉機或鄰近機場替代方案），並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
 3. 【定座標與景點】：規劃交通、住宿或周邊景點美食時，使用 `get_place_location` 取得評分、地址與精確座標。
 4. 【智慧交通分流】：一律優先調用 `get_smart_transit_route(origin, destination)`；該工具會自動偵測韓國地點並分流至 Kakao Mobility API（回傳計程車費、過路費與導航指引），其餘國家則自動使用 Google Routes API。韓國行程請同時補充地鐵／機場快線轉乘建議。
 5. 【訂房建議與總預算扣除規則】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先使用 trivago MCP 工具比價，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費試算**、機場與商圈交通優勢及外部預訂連結；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
@@ -1054,14 +1054,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
     .field label { font-size: 11.5px; font-weight: 600; color: var(--ink-muted); }
-    .field input {
+    .field input, .field select {
       width: 100%; min-width: 0; max-width: 100%; padding: 9px 11px;
       border: 1px solid var(--border-strong); border-radius: 8px;
       background: var(--surface); color: var(--ink);
       font-family: inherit; font-size: 13.5px; font-weight: 500;
-      -webkit-appearance: none;
     }
-    .field input:focus { border-color: var(--brand); }
+    .field input:focus, .field select:focus { border-color: var(--brand); }
 
     /* 即時總預算與入住晚數試算卡（P1 健檢優化） */
     .budget-preview {
@@ -1368,7 +1367,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       .sidebar.open { transform: translateY(0); }
       .sidebar > * { width: 100%; max-width: 680px; margin-left: auto; margin-right: auto; }
-      .field input, textarea#query, .modal-card input { font-size: 16px; }
+      .field input, .field select, textarea#query, .modal-card input { font-size: 16px; }
       #chat-box { padding: 16px 20px 12px; }
       .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); width: 100%; }
     }
@@ -1468,7 +1467,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div class="form-grid">
         <div class="field">
           <label for="origin">出發地</label>
-          <input id="origin" value="台北" placeholder="台北 / TPE" oninput="onTripConditionChange()">
+          <select id="origin" onchange="onTripConditionChange()">
+            <option value="台北" selected>台北（TPE / TSA）</option>
+            <option value="台中">台中（RMQ）</option>
+            <option value="高雄">高雄（KHH）</option>
+          </select>
         </div>
         <div class="field">
           <label for="dest">目的地 / 景點</label>
@@ -1969,7 +1972,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function buildFormPrompt() {
       const m = getTripMeta();
-      const parts = [`出發地：${m.origin}`, `目的地：${m.dest}`, `人數：${m.adults} 位成人`];
+      const airportHintMap = {
+        "台北": "優先查詢桃園 TPE／松山 TSA 出發",
+        "台中": "優先查詢台中清泉崗 RMQ 出發",
+        "高雄": "優先查詢高雄小港 KHH 出發"
+      };
+      const originHint = airportHintMap[m.origin] ? `（${airportHintMap[m.origin]}）` : "";
+      const parts = [`出發地：${m.origin}${originHint}`, `目的地：${m.dest}`, `人數：${m.adults} 位成人`];
       const d = parseInt(m.days, 10);
       const hasDays = !isNaN(d) && d >= 1;
       const nights = hasDays ? Math.max(0, d - 1) : 0;
