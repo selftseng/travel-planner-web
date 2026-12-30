@@ -582,7 +582,7 @@ def _try_fli_python_api(
     departure_date: str,
     return_date: str = "",
 ) -> Optional[dict[str, Any]]:
-    """優先直接呼叫同環境的 `fli` Python API（免開子行程，速度更快且穩定）。"""
+    """優先直接呼叫同環境的 `fli` Python API（支援來回與單程拆查備援，免開子行程）。"""
     try:
         from fli.models import Airport, FlightSearchFilters, FlightSegment, PassengerInfo, TripType
         from fli.search import SearchFlights
@@ -590,12 +590,32 @@ def _try_fli_python_api(
         return None
 
     t0 = time.monotonic()
-    try:
-        orig_enum = getattr(Airport, origin_airport.upper(), None)
-        dest_enum = getattr(Airport, destination_airport.upper(), None)
-        if orig_enum is None or dest_enum is None:
-            return None
+    orig_enum = getattr(Airport, origin_airport.upper(), None)
+    dest_enum = getattr(Airport, destination_airport.upper(), None)
+    if orig_enum is None or dest_enum is None:
+        return None
 
+    def _dump_list(raw_list: Any) -> list[Any]:
+        out: list[Any] = []
+        for item in (raw_list or [])[:5]:
+            if hasattr(item, "model_dump"):
+                out.append(item.model_dump(mode="json"))
+            elif isinstance(item, tuple):
+                out.append(
+                    [x.model_dump(mode="json") if hasattr(x, "model_dump") else str(x) for x in item]
+                )
+            else:
+                out.append(str(item))
+        return out
+
+    gf_url = (
+        f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
+        f"+to+{destination_airport.upper()}+on+{departure_date}"
+        + (f"+through+{return_date}" if return_date else "")
+        + "&curr=TWD&hl=zh-TW"
+    )
+
+    try:
         segments = [
             FlightSegment(
                 departure_airport=[[orig_enum, 0]],
@@ -620,44 +640,77 @@ def _try_fli_python_api(
             trip_type=trip_type,
         )
         raw_results = SearchFlights().search(filters, top_n=5)
-        if not raw_results:
-            return None
-
-        flights_out: list[Any] = []
-        for item in raw_results[:5]:
-            if hasattr(item, "model_dump"):
-                flights_out.append(item.model_dump(mode="json"))
-            elif isinstance(item, tuple):
-                flights_out.append(
-                    [x.model_dump(mode="json") if hasattr(x, "model_dump") else str(x) for x in item]
-                )
-            else:
-                flights_out.append(str(item))
-
-        _MCP_LAST_STATUS["fli_ok"] = True
-        logger.info(
-            "Fli Python API 查詢成功（%s->%s，筆數=%d，耗時=%.1fs）。",
-            origin_airport.upper(),
-            destination_airport.upper(),
-            len(flights_out),
-            time.monotonic() - t0,
-        )
-        gf_url = (
-            f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
-            f"+to+{destination_airport.upper()}+on+{departure_date}"
-            + (f"+through+{return_date}" if return_date else "")
-            + "&curr=TWD&hl=zh-TW"
-        )
-        return {
-            "source": "fli_python_api",
-            "origin": origin_airport.upper(),
-            "destination": destination_airport.upper(),
-            "booking_search_url": gf_url,
-            "flights": flights_out,
-        }
+        flights_out = _dump_list(raw_results)
+        if flights_out:
+            _MCP_LAST_STATUS["fli_ok"] = True
+            logger.info(
+                "Fli Python API 查詢成功（%s->%s，筆數=%d，耗時=%.1fs）。",
+                origin_airport.upper(),
+                destination_airport.upper(),
+                len(flights_out),
+                time.monotonic() - t0,
+            )
+            return {
+                "source": "fli_python_api",
+                "origin": origin_airport.upper(),
+                "destination": destination_airport.upper(),
+                "booking_search_url": gf_url,
+                "flights": flights_out,
+            }
     except Exception as exc:
-        logger.warning("Fli Python API 呼叫失敗，改用 fli-mcp STDIO 備援（%.1fs）：%s", time.monotonic() - t0, exc)
-        return None
+        logger.warning("Fli 來回查詢失敗，改以去回程單程拆查（%.1fs）：%s", time.monotonic() - t0, exc)
+
+    # 若來回一次查詢因 Google Flights 回應格式變動失敗，改拆為去程 + 回程各查一次 ONE_WAY
+    try:
+        out_filters = FlightSearchFilters(
+            passenger_info=PassengerInfo(adults=1),
+            flight_segments=[
+                FlightSegment(
+                    departure_airport=[[orig_enum, 0]],
+                    arrival_airport=[[dest_enum, 0]],
+                    travel_date=departure_date,
+                )
+            ],
+            trip_type=TripType.ONE_WAY,
+        )
+        outbound = _dump_list(SearchFlights().search(out_filters, top_n=4))
+        inbound: list[Any] = []
+        if return_date:
+            in_filters = FlightSearchFilters(
+                passenger_info=PassengerInfo(adults=1),
+                flight_segments=[
+                    FlightSegment(
+                        departure_airport=[[dest_enum, 0]],
+                        arrival_airport=[[orig_enum, 0]],
+                        travel_date=return_date,
+                    )
+                ],
+                trip_type=TripType.ONE_WAY,
+            )
+            inbound = _dump_list(SearchFlights().search(in_filters, top_n=4))
+
+        if outbound or inbound:
+            _MCP_LAST_STATUS["fli_ok"] = True
+            logger.info(
+                "Fli 單程拆查成功（%s<->%s，去=%d/回=%d，耗時=%.1fs）。",
+                origin_airport.upper(),
+                destination_airport.upper(),
+                len(outbound),
+                len(inbound),
+                time.monotonic() - t0,
+            )
+            return {
+                "source": "fli_python_api_split",
+                "origin": origin_airport.upper(),
+                "destination": destination_airport.upper(),
+                "booking_search_url": gf_url,
+                "outbound_flights": outbound,
+                "return_flights": inbound,
+            }
+    except Exception as exc2:
+        logger.warning("Fli 單程拆查也失敗，改用 fli-mcp STDIO 備援（%.1fs）：%s", time.monotonic() - t0, exc2)
+
+    return None
 
 
 def search_flights_fli(

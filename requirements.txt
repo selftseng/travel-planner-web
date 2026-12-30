@@ -2,6 +2,6 @@ flask
 gunicorn
 google-genai
 mcp
-flights
+flights[mcp]
 requests
 python-dotenv
