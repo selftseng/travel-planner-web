@@ -88,7 +88,7 @@ TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp
 AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "70"))
 MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "8"))
 GEMINI_THINKING_LEVEL = os.environ.get("GEMINI_THINKING_LEVEL", "LOW").strip().upper()
-GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "2400"))
+GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "3600"))
 MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "6"))
 MAX_HISTORY_ITEM_CHARS = int(os.environ.get("MAX_HISTORY_ITEM_CHARS", "4000"))
 LOGIN_MAX_FAILS = int(os.environ.get("LOGIN_MAX_FAILS", "8"))
@@ -1232,11 +1232,17 @@ def _prepare_agent_prompt(
         )
     elif mode == "initial_form":
         static_mode_instruction = (
-            "\n\n【目前階段：結構化條件首次查詢】\n"
-            "請同時提供去程與回程航班比較表、依天數換算晚數的訂房建議（含每晚價與總住宿費試算）與交通動線；"
-            "若使用者未填寫總預算，請先計算機票＋住宿平均參考總價，並以「平均價格 ＋ 20%」作為建議總預算（於開頭摘要明確列出），再依此提供機票與住宿建議；"
-            '並在最末端附上 ```flights_json 區塊（純 JSON 陣列，最多 4 筆，標籤需含去回程班次、時間與每人來回票價），例如：'
-            '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]。'
+            "\n\n【目前階段：結構化條件首次查詢（必須完整輸出以下 4 個分區）】\n"
+            "1. **重點摘要**：總天數／晚數、總預算（若未填則列平均價與 ＋20% 建議總預算）與機加酒預估總費。\n"
+            "2. **✈️ 來回航班比較表**：列出 3～4 組真實航班、起降時間與每人／總票價，並附上 `[前往 Google Flights 訂購](booking_search_url)`。\n"
+            "3. **🏨 精選住宿比價表**：採用 trivago 真實飯店資料，列每晚價、總晚數總價、評分與每間飯店的 `[前往 trivago 預訂](booking_url)`。\n"
+            "4. **🗺️ 每日行程規劃（Day 1 ～ Day N）與 🚕 當地智慧交通詳解**：\n"
+            "   - 必寫出每天（Day 1 至最後一天）的上午／下午／晚上精簡動線與高評分景點美食（結合預抓的 `top_places`）。\n"
+            "   - 交通部分必須直接引用預抓的 `airport_to_city_transit` 真實數據（如 Kakao Mobility 的真實車程分鐘數、距離公里、計程車預估韓元車資、過路費與實際路線指引，或 Google Routes 的大眾運輸時間與轉乘車次），切勿只寫空泛建議！\n"
+            "5. **航班按鈕 JSON**：務必在回覆最末端用三個反引號包住 `flights_json` 區塊（不可省略標記，最多 4 筆）：\n"
+            "```flights_json\n"
+            '[{"label": "長榮航空 BR160/BR159（去 15:15-18:45｜回 19:45-21:20）每人約 NT$13,400"}]\n'
+            "```"
         )
     return static_mode_instruction, effective_user_query, None
 
@@ -1308,10 +1314,31 @@ def _guess_dest_iata(dest: str) -> str:
     return ""
 
 
+_DEST_AIRPORT_NAME_MAP = {
+    "ICN": "仁川國際機場",
+    "GMP": "金浦國際機場",
+    "PUS": "金海國際機場",
+    "CJU": "濟州國際機場",
+    "NRT": "成田國際機場",
+    "HND": "羽田國際機場",
+    "KIX": "關西國際機場",
+    "OKA": "那霸機場",
+    "FUK": "福岡機場",
+    "CTS": "新千歲機場",
+    "BKK": "蘇凡納布機場",
+    "SIN": "樟宜機場",
+    "HKG": "香港國際機場",
+}
+
+
 def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> dict[str, Any]:
     """
-    在呼叫 Gemini 前先用 ThreadPoolExecutor 並行抓取 trivago MCP 與 Fli MCP 即時資料，
-    省去 Gemini 多輪思考決策工具的等待時間（總抓取時間壓縮至 8～12 秒）。
+    在呼叫 Gemini 前先用 ThreadPoolExecutor 並行抓取：
+    1. trivago MCP 即時飯店比價
+    2. SerpApi / Fli 即時機票
+    3. 智慧交通分流（韓國自動走 Kakao Mobility API、全球走 Google Routes API）
+    4. Google Places 熱門景點與美食（initial_form）
+    四路同時並行，總耗時約 8 秒。
     """
     meta = trip_meta or {}
     dest = str(meta.get("dest", "")).strip()
@@ -1321,6 +1348,7 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
     origin_name = str(meta.get("origin", "台北")).strip() or "台北"
     origin_iata = _ORIGIN_IATA_MAP.get(origin_name, "TPE")
     dest_iata = _guess_dest_iata(dest)
+    dest_airport_name = _DEST_AIRPORT_NAME_MAP.get(dest_iata, f"{dest} 機場")
     checkin = str(meta.get("checkin", "")).strip()
     checkout = str(meta.get("checkout", "")).strip()
     try:
@@ -1345,13 +1373,20 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
 
     results: dict[str, Any] = {}
     t0 = time.monotonic()
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         fut_hotel = pool.submit(search_hotels_trivago, dest, checkin, checkout, adults, 1) if checkout else None
         fut_flight = (
             pool.submit(search_flights_fli, origin_iata, dest_iata, checkin, checkout, adults)
             if (mode == "initial_form" and dest_iata and checkin)
             else None
         )
+        fut_route = pool.submit(get_smart_transit_route, dest_airport_name, dest, "TRANSIT")
+        fut_places = (
+            pool.submit(get_place_location, f"{dest} 必去景點 美食", 5)
+            if mode == "initial_form"
+            else None
+        )
+
         if fut_hotel is not None:
             try:
                 results["trivago_live_hotels"] = fut_hotel.result(timeout=20)
@@ -1362,8 +1397,17 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
                 results["fli_live_flights"] = fut_flight.result(timeout=20)
             except Exception as exc:
                 results["fli_live_flights"] = {"error": str(exc)}
+        try:
+            results["airport_to_city_transit"] = fut_route.result(timeout=14)
+        except Exception as exc:
+            results["airport_to_city_transit"] = {"error": str(exc)}
+        if fut_places is not None:
+            try:
+                results["top_places"] = fut_places.result(timeout=12)
+            except Exception as exc:
+                results["top_places"] = {"error": str(exc)}
 
-    logger.info("並行預抓 MCP 完成（keys=%s，總耗時=%.1fs）。", list(results.keys()), time.monotonic() - t0)
+    logger.info("並行預抓完成（keys=%s，總耗時=%.1fs）。", list(results.keys()), time.monotonic() - t0)
     return results
 
 
@@ -2577,9 +2621,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function renderBotReply(cardEl, rawMarkdown) {
-      const jsonRegex = /```flights_json\s*([\s\S]*?)```/;
-      const match = rawMarkdown.match(jsonRegex);
-      const cleanMarkdown = rawMarkdown.replace(jsonRegex, "").trim();
+      // 同時相容 ```flights_json```、```json``` 與文末裸露的 [{"label": ...}] 陣列，避免原始 JSON 顯示在畫面上
+      let flights = [];
+      let cleanMarkdown = rawMarkdown || "";
+
+      const fencedRegex = /```(?:flights_json|json)\s*(\[\s*\{[\s\S]*?"label"[\s\S]*?\}\s*\])\s*```/i;
+      const bareRegex = /\n?\s*(\[\s*\{\s*"label"\s*:[\s\S]*?\}\s*\])\s*$/;
+
+      const fencedMatch = cleanMarkdown.match(fencedRegex);
+      if (fencedMatch && fencedMatch[1]) {
+        try {
+          const parsed = JSON.parse(fencedMatch[1].trim());
+          if (Array.isArray(parsed)) flights = parsed;
+        } catch (_) {}
+        cleanMarkdown = cleanMarkdown.replace(fencedRegex, "").trim();
+      } else {
+        const bareMatch = cleanMarkdown.match(bareRegex);
+        if (bareMatch && bareMatch[1]) {
+          try {
+            const parsed = JSON.parse(bareMatch[1].trim());
+            if (Array.isArray(parsed)) flights = parsed;
+          } catch (_) {}
+          cleanMarkdown = cleanMarkdown.replace(bareRegex, "").trim();
+        }
+      }
+
       const rawHtml = marked.parse(cleanMarkdown);
       const safeHtml = DOMPurify.sanitize(rawHtml, { ADD_ATTR: ["target", "rel"] });
 
@@ -2620,37 +2686,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         toolbar.replaceChildren(tag, copyBtn);
       }
 
-      if (match && match[1]) {
-        try {
-          const flights = JSON.parse(match[1].trim());
-          if (Array.isArray(flights) && flights.length > 0) {
-            const picker = document.createElement("div");
-            picker.className = "flight-picker";
-            const title = document.createElement("div");
-            title.className = "flight-picker-title";
-            title.textContent = "🛫 點選確認航班，系統將依實際起降時間（含紅眼跨日偵測）重新調整住宿與接駁：";
-            picker.appendChild(title);
+      if (Array.isArray(flights) && flights.length > 0) {
+        const picker = document.createElement("div");
+        picker.className = "flight-picker";
+        const title = document.createElement("div");
+        title.className = "flight-picker-title";
+        title.textContent = "🛫 點選確認航班，系統將以總預算扣除機票費並重算住宿上限與接駁：";
+        picker.appendChild(title);
 
-            const list = document.createElement("div");
-            list.className = "flight-options";
-            flights.slice(0, 4).forEach((f) => {
-              if (!f || typeof f.label !== "string") return;
-              const btn = document.createElement("button");
-              btn.type = "button";
-              btn.className = "flight-opt-btn";
-              const labelSpan = document.createElement("span");
-              labelSpan.textContent = f.label;
-              const ctaSpan = document.createElement("span");
-              ctaSpan.className = "cta";
-              ctaSpan.textContent = "確認並重算 →";
-              btn.append(labelSpan, ctaSpan);
-              btn.onclick = () => confirmFlightAndRecalc(f.label);
-              list.appendChild(btn);
-            });
-            picker.appendChild(list);
-            bodyEl.appendChild(picker);
-          }
-        } catch (_) {}
+        const list = document.createElement("div");
+        list.className = "flight-options";
+        flights.slice(0, 4).forEach((f) => {
+          if (!f || typeof f.label !== "string") return;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "flight-opt-btn";
+          const labelSpan = document.createElement("span");
+          labelSpan.textContent = f.label;
+          const ctaSpan = document.createElement("span");
+          ctaSpan.className = "cta";
+          ctaSpan.textContent = "確認並重算 →";
+          btn.append(labelSpan, ctaSpan);
+          btn.onclick = () => confirmFlightAndRecalc(f.label);
+          list.appendChild(btn);
+        });
+        picker.appendChild(list);
+        bodyEl.appendChild(picker);
       }
     }
 
