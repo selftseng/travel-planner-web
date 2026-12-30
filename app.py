@@ -2088,6 +2088,86 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
     .modal-error { color: var(--danger); font-size: 12.5px; margin-bottom: 10px; min-height: 18px; }
 
+    /* 完整旅遊計畫 PDF 預覽與列印樣式（向量字體＋完整保留可點擊超連結） */
+    .pdf-overlay {
+      position: fixed; inset: 0; z-index: 90;
+      background: rgba(15, 23, 18, 0.72); backdrop-filter: blur(6px);
+      display: none; flex-direction: column; overflow: hidden;
+    }
+    .pdf-overlay.open { display: flex; }
+    .pdf-bar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      flex-shrink: 0;
+    }
+    .pdf-bar-title { font-family: "Noto Serif TC", serif; font-size: 15px; font-weight: 700; color: var(--ink); }
+    .pdf-bar-actions { display: flex; gap: 8px; align-items: center; }
+    .pdf-scroll {
+      flex: 1; overflow-y: auto; padding: 24px 16px 40px; -webkit-overflow-scrolling: touch;
+    }
+    .pdf-sheet {
+      max-width: 820px; margin: 0 auto; background: #ffffff; color: #1D2A23;
+      border-radius: 14px; padding: 34px 40px; box-shadow: 0 18px 48px rgba(0,0,0,0.28);
+      line-height: 1.8; font-size: 14.5px;
+    }
+    .pdf-sheet-head {
+      border-bottom: 2px solid #1E4335; padding-bottom: 14px; margin-bottom: 20px;
+    }
+    .pdf-sheet-kicker {
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.16em; color: #A67C37; margin-bottom: 4px;
+    }
+    .pdf-sheet h1 { font-family: "Noto Serif TC", serif; font-size: 24px; margin: 0 0 8px; color: #1D2A23; }
+    .pdf-meta-line { font-size: 12.5px; color: #55635B; }
+    .pdf-sheet h2 {
+      font-family: "Noto Serif TC", serif; font-size: 17px; color: #1E4335;
+      border-bottom: 1px solid #E5DEC9; padding-bottom: 5px; margin: 22px 0 10px;
+      break-after: avoid; page-break-after: avoid;
+    }
+    .pdf-sheet h3 {
+      font-family: "Noto Serif TC", serif; font-size: 15px; color: #B85D3B;
+      margin: 16px 0 6px; break-after: avoid; page-break-after: avoid;
+    }
+    .pdf-sheet a { color: #1E4335; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+    .pdf-sheet blockquote {
+      margin: 12px 0; padding: 10px 14px; background: #FAF3EE;
+      border-left: 3px solid #B85D3B; border-radius: 0 8px 8px 0; font-size: 13.5px;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+    .pdf-sheet table {
+      width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 13px;
+      border-top: 1.5px solid #1D2A23; border-bottom: 1px solid #D4CBB3;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+    .pdf-sheet th {
+      background: #FAF8F3; color: #55635B; text-align: left; padding: 8px 10px;
+      border-bottom: 1px solid #E5DEC9; font-size: 12px;
+    }
+    .pdf-sheet td { padding: 8px 10px; border-bottom: 1px solid #E5DEC9; color: #1D2A23; }
+    .pdf-sheet ul, .pdf-sheet ol { padding-left: 1.35em; margin: 6px 0; }
+    .pdf-sheet li { margin: 4px 0; }
+
+    @media (max-width: 767px) {
+      .pdf-sheet { padding: 20px 16px; border-radius: 10px; font-size: 13.5px; }
+      .pdf-bar { padding: 8px 12px; }
+      .pdf-bar-title { font-size: 13.5px; }
+    }
+
+    @page { size: A4; margin: 14mm 14mm; }
+    @media print {
+      html, body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
+      header, .mobile-summary-bar, .workspace, .modal-backdrop, .toast, .pdf-bar { display: none !important; }
+      .pdf-overlay {
+        position: static !important; display: block !important; background: #ffffff !important;
+        overflow: visible !important; backdrop-filter: none !important;
+      }
+      .pdf-scroll { padding: 0 !important; overflow: visible !important; }
+      .pdf-sheet {
+        max-width: 100% !important; box-shadow: none !important; border-radius: 0 !important;
+        padding: 0 !important; margin: 0 !important;
+      }
+      .pdf-sheet a { color: #1E4335 !important; text-decoration: underline !important; }
+    }
+
     .toast {
       position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%);
       background: var(--ink); color: var(--bg);
@@ -2179,9 +2259,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <button class="nav-btn icon-only" type="button" onclick="toggleTheme()" id="theme-btn" title="切換深淺主題" aria-label="切換深淺主題">
         <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
-      <button class="nav-btn" type="button" onclick="exportItinerary()" aria-label="匯出 Markdown 行程">
-        <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-        <span class="btn-label">匯出 .md</span>
+      <button id="export-pdf-btn" class="nav-btn" type="button" onclick="exportPdfItinerary()" aria-label="彙整並匯出完整旅遊計畫 PDF">
+        <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" x2="8" y1="13" y2="13"/><line x1="16" x2="8" y1="17" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        <span class="btn-label">匯出 PDF</span>
       </button>
       <button class="nav-btn" type="button" onclick="clearHistory()" aria-label="建立新行程">
         <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
@@ -2334,6 +2414,19 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     </div>
   </div>
   {% endif %}
+
+  <div id="pdf-overlay" class="pdf-overlay" role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+    <div class="pdf-bar">
+      <div id="pdf-modal-title" class="pdf-bar-title">📄 完整旅遊計畫 PDF 預覽（已保留所有網頁超連結）</div>
+      <div class="pdf-bar-actions">
+        <button class="btn-primary" style="min-height:36px;padding:6px 16px;font-size:13px;" type="button" onclick="window.print()">下載／列印 PDF</button>
+        <button class="nav-btn" type="button" onclick="closePdfPreview()">✕ 返回</button>
+      </div>
+    </div>
+    <div class="pdf-scroll">
+      <article id="pdf-sheet" class="pdf-sheet"></article>
+    </div>
+  </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -2946,34 +3039,69 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       showToast("已清空暫存並建立新行程");
     }
 
-    function exportItinerary() {
+    function closePdfPreview() {
+      document.getElementById("pdf-overlay")?.classList.remove("open");
+    }
+
+    async function exportPdfItinerary() {
       if (chatHistory.length === 0) {
-        showToast("目前還沒有對話紀錄可以匯出");
+        showToast("目前還沒有已查詢的規劃資料可以匯出");
         return;
       }
-      const m = getTripMeta();
-      let md = `# ✈️ ${m.dest || "AI"} 旅遊規劃與比價行程表\n\n`;
-      md += `- 出發地：${m.origin}\n- 目的地：${m.dest || "未填寫"}\n`;
-      if (m.checkin || m.checkout) {
-        md += `- 日期：${m.checkin} ～ ${m.checkout}${m.days ? `（共 ${m.days} 天）` : ""}\n`;
-      } else if (m.days) {
-        md += `- 預計天數：${m.days} 天\n`;
+      const btn = document.getElementById("export-pdf-btn");
+      const labelEl = btn?.querySelector(".btn-label");
+      const origLabel = labelEl ? labelEl.textContent : "匯出 PDF";
+      if (btn) btn.disabled = true;
+      if (labelEl) labelEl.textContent = "彙整中…";
+      showToast("正在彙整所有已查詢資料並製作完整旅遊計畫 PDF…");
+
+      try {
+        const m = getTripMeta();
+        const res = await fetch("/api/compile-plan", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: JSON.stringify({
+            history: chatHistory,
+            history_sig: historySig,
+            trip_meta: m
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.plan_markdown) {
+          throw new Error(data.error || "彙整失敗");
+        }
+
+        const dateStr = (m.checkin || m.checkout)
+          ? `${m.checkin || ""} ～ ${m.checkout || ""}${m.days ? `（共 ${m.days} 天）` : ""}`
+          : (m.days ? `預計 ${m.days} 天` : "彈性日期");
+        const budgetStr = m.total_budget ? `NT$${Number(m.total_budget).toLocaleString("zh-TW")}` : "依實際方案估算";
+
+        const rawHtml = marked.parse(data.plan_markdown);
+        const safeHtml = DOMPurify.sanitize(rawHtml, { ADD_ATTR: ["target", "rel"] });
+
+        const sheet = document.getElementById("pdf-sheet");
+        sheet.innerHTML =
+          '<div class="pdf-sheet-head">' +
+          '<div class="pdf-sheet-kicker">VOYAGE AI · BESPOKE TRAVEL ITINERARY</div>' +
+          '<h1></h1>' +
+          '<div class="pdf-meta-line"></div>' +
+          '</div>' +
+          '<div class="pdf-sheet-body"></div>';
+        sheet.querySelector("h1").textContent = `${m.dest || "專屬"} 完整旅遊計畫書`;
+        sheet.querySelector(".pdf-meta-line").textContent =
+          `出發地：${m.origin} ｜ 日期：${dateStr} ｜ 人數：${m.adults} 位成人 ｜ 總預算：${budgetStr} ｜ 製作時間：${new Date().toLocaleString("zh-TW")}`;
+        sheet.querySelector(".pdf-sheet-body").innerHTML = safeHtml;
+
+        document.getElementById("pdf-overlay").classList.add("open");
+        // 延遲一點讓字體與排版就緒後自動彈出儲存 PDF 視窗
+        setTimeout(() => { window.print(); }, 350);
+      } catch (err) {
+        showToast("彙整 PDF 失敗：" + (err?.message || "請稍後再試"));
+      } finally {
+        if (btn) btn.disabled = false;
+        if (labelEl) labelEl.textContent = origLabel;
       }
-      md += `- 成人人數：${m.adults}\n- 匯出時間：${new Date().toLocaleString("zh-TW")}\n\n---\n\n`;
-      for (const item of chatHistory) {
-        const cleanText = String(item.text || "").replace(/```flights_json[\s\S]*?```/g, "").trim();
-        md += item.role === "user" ? `## 🙋‍♂️ 需求\n${cleanText}\n\n` : `${cleanText}\n\n---\n\n`;
-      }
-      const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `旅遊行程規劃_${new Date().toISOString().slice(0, 10)}.md`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast("已匯出 Markdown 行程檔");
     }
   </script>
 </body>
@@ -3204,6 +3332,78 @@ def estimate_budget():
     except Exception as exc:
         logger.warning("AI 預估總預算失敗：%s", exc)
         return jsonify({"error": "AI 預估暫時無法使用"}), 502
+
+
+@app.route("/api/compile-plan", methods=["POST"])
+@require_auth
+def compile_plan():
+    """將目前所有已查詢過的對話與資料，彙整編輯為一份完整、無重複且保留所有超連結的旅遊計畫書。"""
+    if client is None:
+        return jsonify({"error": "未設定 GEMINI_API_KEY"}), 503
+
+    sid = _ensure_session_sid()
+    data = request.get_json(silent=True) or {}
+    raw_history = data.get("history", [])
+    history_sig = str(data.get("history_sig", ""))
+    trip_meta = data.get("trip_meta") if isinstance(data.get("trip_meta"), dict) else {}
+
+    history, sig_valid = _verify_history(raw_history, history_sig, sid)
+    if not sig_valid:
+        return jsonify({"error": "對話紀錄簽章驗證失敗，請點擊「新行程」後重試。"}), 400
+    if not history:
+        return jsonify({"error": "尚未有任何查詢紀錄可供彙整。"}), 400
+
+    # 將歷史對話整理為素材（移除 flights_json 區塊）
+    source_blocks = []
+    for item in history:
+        cleaned = re.sub(r"```(?:flights_json|json)[\s\S]*?```", "", item["text"], flags=re.IGNORECASE).strip()
+        if cleaned:
+            label = "使用者需求" if item["role"] == "user" else "顧問已查詢資料"
+            source_blocks.append(f"### {label}\n{cleaned}")
+    merged_source = "\n\n---\n\n".join(source_blocks)
+
+    compile_prompt = (
+        "請你扮演專業旅遊編輯，將下方使用者與顧問在本次會話中**所有已查詢過的真實資料**，"
+        "去蕪存菁、整合去重，編輯成一份可直接匯出為 PDF 的**完整正式旅遊計畫書**（繁體中文、台灣常用術語）。\n\n"
+        "【必須嚴格遵守的編輯規則】\n"
+        "1. **完整保留所有超連結**：原文中所有機票訂購連結、trivago 飯店預訂連結、Kakao Map／Google Maps 路線連結、"
+        "以及每個景點與美食的部落格／官網／Google 店家地圖連結，**全部必須以 Markdown 超連結 `[顯示文字](原始網址)` 方式保留在對應文字上**，絕對不可刪掉連結、不可把連結改成純網址文字、也不可編造新網址。\n"
+        "2. **以最新確認內容為主**：若使用者後續有確認特定航班、重算住宿、調整美食或雨天備案，請直接整合進最終版本，不要保留被取代的舊方案。\n"
+        "3. **結構清楚完整**：\n"
+        "   - `## 一、旅程總覽與預算試算`\n"
+        "   - `## 二、來回航班與訂購資訊`（表格＋訂購連結）\n"
+        "   - `## 三、精選住宿與預訂連結`（表格＋每間飯店預訂連結）\n"
+        "   - `## 四、機場接駁與當地智慧交通攻略`（含真實車程、車資與 Kakao Map／Google Maps 路線連結）\n"
+        "   - `## 五、每日完整行程規劃（Day 1 ～ 最後一天）`（每個景點與美食名稱皆保留超連結）\n"
+        "   - `## 六、行前提醒與備案`\n"
+        "4. 不要輸出任何 JSON 區塊或對話式寒暄語，直接輸出計畫書正文。\n\n"
+        f"【表單條件摘要】\n{json.dumps(trip_meta, ensure_ascii=False)}\n\n"
+        f"【本次已查詢之完整對話素材】\n{merged_source}"
+    )
+
+    try:
+        kwargs: dict[str, Any] = {
+            "temperature": 0.2,
+            "max_output_tokens": GEMINI_MAX_OUTPUT_TOKENS,
+        }
+        tc = _build_thinking_config("LOW")
+        if tc is not None:
+            kwargs["thinking_config"] = tc
+
+        resp = _call_with_503_retry(
+            lambda: client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=compile_prompt,
+                config=types.GenerateContentConfig(**kwargs),
+            )
+        )
+        plan_md = (resp.text or "").strip()
+        if not plan_md:
+            return jsonify({"error": "AI 未產生彙整內容"}), 502
+        return jsonify({"plan_markdown": plan_md})
+    except Exception as exc:
+        logger.exception("彙整完整旅遊計畫失敗：%s", exc)
+        return jsonify({"error": "彙整旅遊計畫失敗，請稍後再試。"}), 500
 
 
 @app.route("/api/clear", methods=["POST"])
