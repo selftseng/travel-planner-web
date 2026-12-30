@@ -1440,6 +1440,8 @@ _DEST_IATA_HINTS = (
     (("曼谷", "bangkok", "bkk"), "BKK"),
     (("新加坡", "singapore", "sin"), "SIN"),
     (("香港", "hong kong", "hkg"), "HKG"),
+    (("澳門", "macau", "macao", "mfm"), "MFM"),
+    (("胡志明", "胡自明", "ho chi minh", "saigon", "sgn"), "SGN"),
 )
 
 
@@ -1465,6 +1467,8 @@ _DEST_AIRPORT_NAME_MAP = {
     "BKK": "蘇凡納布機場",
     "SIN": "樟宜機場",
     "HKG": "香港國際機場",
+    "MFM": "澳門國際機場",
+    "SGN": "新山一國際機場",
 }
 
 
@@ -1894,13 +1898,24 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
     .field.full { grid-column: 1 / -1; }
     .field label { font-size: 11px; font-weight: 600; color: var(--ink-muted); }
-    .field input, .field select {
+    .field input:not([type="checkbox"]), .field select {
       width: 100%; min-width: 0; max-width: 100%; padding: 7px 10px;
       border: 1px solid var(--border-strong); border-radius: 8px;
       background: var(--surface); color: var(--ink);
       font-family: inherit; font-size: 13px; font-weight: 500;
     }
-    .field input:focus, .field select:focus { border-color: var(--brand); }
+    .field input:not([type="checkbox"]):focus, .field select:focus { border-color: var(--brand); }
+    .dest-label-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 4px;
+    }
+    .dest-preset-wrap {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 11px; font-weight: 600; color: var(--brand); cursor: pointer;
+    }
+    .dest-preset-wrap input[type="checkbox"] {
+      width: 14px; height: 14px; margin: 0; padding: 0;
+      accent-color: var(--brand); cursor: pointer;
+    }
 
     /* 即時總預算與入住晚數試算卡（P1 健檢優化） */
     .budget-preview {
@@ -2261,7 +2276,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       }
       .sidebar.open { transform: translateY(0); }
       .sidebar > * { width: 100%; max-width: 680px; margin-left: auto; margin-right: auto; }
-      .field input, .field select, textarea#query, .modal-card input { font-size: 16px; }
+      .field input:not([type="checkbox"]), .field select, textarea#query, .modal-card input { font-size: 16px; }
       #chat-box { padding: 16px 20px 12px; }
       .composer-shell { padding: 8px 20px calc(12px + env(safe-area-inset-bottom)); width: 100%; }
     }
@@ -2298,7 +2313,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       .form-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
       .field { gap: 3px; }
       .field label { font-size: 11px; }
-      .field input, .field select {
+      .field input:not([type="checkbox"]), .field select {
         width: 100%; min-width: 0; max-width: 100%; display: block;
         padding: 7px 8px; height: 40px; font-size: 16px;
         -webkit-appearance: none; appearance: none;
@@ -2393,8 +2408,25 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           </select>
         </div>
         <div class="field">
-          <label for="dest">目的地 / 景點</label>
-          <input id="dest" placeholder="例：首爾明洞、東京" oninput="onTripConditionChange()">
+          <div class="dest-label-row">
+            <label for="dest-select" id="dest-field-label">目的地 / 景點</label>
+            <label class="dest-preset-wrap" title="勾選使用熱門城市下拉選單，取消勾選改為自由輸入">
+              <input id="dest-preset-toggle" type="checkbox" checked onchange="toggleDestMode()">
+              <span>預設</span>
+            </label>
+          </div>
+          <select id="dest-select" onchange="onTripConditionChange()">
+            <option value="首爾" selected>首爾</option>
+            <option value="釜山">釜山</option>
+            <option value="東京">東京</option>
+            <option value="大阪">大阪</option>
+            <option value="福岡">福岡</option>
+            <option value="香港">香港</option>
+            <option value="澳門">澳門</option>
+            <option value="新加坡">新加坡</option>
+            <option value="胡志明">胡志明</option>
+          </select>
+          <input id="dest" style="display:none;" placeholder="例：首爾明洞、東京" oninput="onTripConditionChange()">
         </div>
         <div class="field">
           <label for="checkin">去程日期</label>
@@ -2821,10 +2853,30 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       showToast("已安全登出");
     }
 
+    function getCurrentDest() {
+      const usePreset = document.getElementById("dest-preset-toggle")?.checked;
+      if (usePreset) {
+        return (document.getElementById("dest-select")?.value || "").trim();
+      }
+      return (document.getElementById("dest")?.value || "").trim();
+    }
+
+    function toggleDestMode() {
+      const usePreset = Boolean(document.getElementById("dest-preset-toggle")?.checked);
+      const selEl = document.getElementById("dest-select");
+      const inpEl = document.getElementById("dest");
+      const lblEl = document.getElementById("dest-field-label");
+      if (selEl) selEl.style.display = usePreset ? "" : "none";
+      if (inpEl) inpEl.style.display = usePreset ? "none" : "";
+      if (lblEl) lblEl.setAttribute("for", usePreset ? "dest-select" : "dest");
+      if (!usePreset && inpEl) inpEl.focus();
+      onTripConditionChange();
+    }
+
     function getTripMeta() {
       return {
         origin: document.getElementById("origin").value.trim() || "台北",
-        dest: document.getElementById("dest").value.trim(),
+        dest: getCurrentDest(),
         checkin: document.getElementById("checkin").value,
         checkout: document.getElementById("checkout").value,
         days: document.getElementById("days").value,
@@ -2865,10 +2917,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function submitTripForm() {
-      const dest = document.getElementById("dest").value.trim();
+      const dest = getCurrentDest();
       if (!dest) {
         showToast("請先填寫「目的地 / 景點」");
-        document.getElementById("dest").focus();
+        const usePreset = document.getElementById("dest-preset-toggle")?.checked;
+        document.getElementById(usePreset ? "dest-select" : "dest")?.focus();
         return;
       }
       toggleSidebar(false);
@@ -2884,7 +2937,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     }
 
     function confirmFlightAndRecalc(flightLabel) {
-      const base = document.getElementById("dest").value.trim() ? buildFormPrompt() + "\n" : "";
+      const base = getCurrentDest() ? buildFormPrompt() + "\n" : "";
       const prompt = `${base}✅ 我已確認選擇此來回航班：【${flightLabel}】。請以總預算扣除機票費用作為住宿參考價格上限重新搜尋住宿與機場交通；若扣除後沒有合適的住宿方案，請直接告知並建議調整總預算或降低機票預算。`;
       executeRequest(prompt, "recalc_hotel", flightLabel);
     }
@@ -3071,7 +3124,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function hydrateFromUrl() {
       const p = new URLSearchParams(window.location.search);
       const map = {
-        origin: "origin", dest: "dest", checkin: "checkin", checkout: "checkout",
+        origin: "origin", checkin: "checkin", checkout: "checkout",
         days: "days", adults: "adults", total_budget: "total-budget"
       };
       let applied = false;
@@ -3079,6 +3132,25 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const el = document.getElementById(id);
         const val = p.get(key);
         if (el && val) { el.value = val; applied = true; }
+      }
+      const destVal = p.get("dest");
+      if (destVal) {
+        const selEl = document.getElementById("dest-select");
+        const inpEl = document.getElementById("dest");
+        const chkEl = document.getElementById("dest-preset-toggle");
+        const hasOption = selEl && Array.from(selEl.options).some((o) => o.value === destVal);
+        if (hasOption && selEl && chkEl) {
+          chkEl.checked = true;
+          selEl.value = destVal;
+          selEl.style.display = "";
+          if (inpEl) inpEl.style.display = "none";
+        } else if (inpEl && chkEl) {
+          chkEl.checked = false;
+          inpEl.value = destVal;
+          inpEl.style.display = "";
+          if (selEl) selEl.style.display = "none";
+        }
+        applied = true;
       }
       if (applied) showToast("已套用分享連結的旅遊條件");
     }
