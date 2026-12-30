@@ -92,8 +92,9 @@ if not APP_ACCESS_PASSWORD:
         APP_ACCESS_PASSWORD = "travel2027"
         logger.warning("未設定 APP_ACCESS_PASSWORD，目前本機使用預設密碼 travel2027（正式環境請務必透過環境變數覆寫）。")
 TRIVAGO_MCP_URL = os.environ.get("TRIVAGO_MCP_URL", "https://mcp.trivago.com/mcp").strip()
-AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "90"))
-MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "12"))
+AGENT_TIMEOUT_SEC = int(os.environ.get("AGENT_TIMEOUT_SEC", "85"))
+MCP_CONNECT_TIMEOUT_SEC = int(os.environ.get("MCP_CONNECT_TIMEOUT_SEC", "10"))
+GEMINI_THINKING_BUDGET = int(os.environ.get("GEMINI_THINKING_BUDGET", "0"))
 MAX_HISTORY_TURNS = int(os.environ.get("MAX_HISTORY_TURNS", "10"))
 LOGIN_MAX_FAILS = int(os.environ.get("LOGIN_MAX_FAILS", "8"))
 LOGIN_WINDOW_SEC = int(os.environ.get("LOGIN_WINDOW_SEC", "300"))
@@ -515,20 +516,18 @@ atexit.register(mcp_pool.close)
 
 
 async def _try_open_fli_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
-    """在同一個 Task 內建立 Fli MCP (STDIO) 連線，含逾時與優雅降級。"""
+    """在同一個 Task 內使用 asyncio.timeout 建立 Fli MCP (STDIO) 連線，避免 anyio 跨 Task 錯誤。"""
     if not shutil.which("fli-mcp"):
         logger.warning("找不到 fli-mcp 執行檔，略過 Fli MCP。")
         return None
     t0 = time.monotonic()
     sub = AsyncExitStack()
     try:
-        params = StdioServerParameters(command="fli-mcp", args=[])
-        read_s, write_s = await asyncio.wait_for(
-            sub.enter_async_context(stdio_client(params)),
-            timeout=MCP_CONNECT_TIMEOUT_SEC,
-        )
-        sess = await sub.enter_async_context(ClientSession(read_s, write_s))
-        await asyncio.wait_for(sess.initialize(), timeout=MCP_CONNECT_TIMEOUT_SEC)
+        async with asyncio.timeout(MCP_CONNECT_TIMEOUT_SEC):
+            params = StdioServerParameters(command="fli-mcp", args=[])
+            read_s, write_s = await sub.enter_async_context(stdio_client(params))
+            sess = await sub.enter_async_context(ClientSession(read_s, write_s))
+            await sess.initialize()
         await stack.enter_async_context(sub)
         logger.info("Fli MCP 連線成功（%.1fs）。", time.monotonic() - t0)
         return sess
@@ -542,17 +541,15 @@ async def _try_open_fli_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
 
 
 async def _try_open_trivago_mcp(stack: AsyncExitStack) -> Optional[ClientSession]:
-    """在同一個 Task 內建立 trivago MCP (Streamable HTTP) 連線，含逾時與優雅降級。"""
+    """在同一個 Task 內使用 asyncio.timeout 建立 trivago MCP (Streamable HTTP) 連線，避免 anyio 跨 Task 錯誤。"""
     t0 = time.monotonic()
     sub = AsyncExitStack()
     try:
-        streams = await asyncio.wait_for(
-            sub.enter_async_context(_streamable_http_client(TRIVAGO_MCP_URL)),
-            timeout=MCP_CONNECT_TIMEOUT_SEC,
-        )
-        read_s, write_s = streams[0], streams[1]
-        sess = await sub.enter_async_context(ClientSession(read_s, write_s))
-        await asyncio.wait_for(sess.initialize(), timeout=MCP_CONNECT_TIMEOUT_SEC)
+        async with asyncio.timeout(MCP_CONNECT_TIMEOUT_SEC):
+            streams = await sub.enter_async_context(_streamable_http_client(TRIVAGO_MCP_URL))
+            read_s, write_s = streams[0], streams[1]
+            sess = await sub.enter_async_context(ClientSession(read_s, write_s))
+            await sess.initialize()
         await stack.enter_async_context(sub)
         logger.info("trivago MCP 連線成功（%.1fs）。", time.monotonic() - t0)
         return sess
@@ -811,37 +808,70 @@ async def run_travel_agent(
 
     # 在同一個 Task 內安全開啟並釋放 MCP 連線（避免 anyio 跨 Task 死鎖，且單邊失敗可優雅降級）
     t_start = time.monotonic()
-    async with AsyncExitStack() as stack:
-        fli_sess = await _try_open_fli_mcp(stack)
-        tri_sess = await _try_open_trivago_mcp(stack)
-        mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
+    gen_config_kwargs: dict[str, Any] = {
+        "system_instruction": SYSTEM_PROMPT + static_mode_instruction,
+        "temperature": 0.3,
+        "automatic_function_calling": types.AutomaticFunctionCallingConfig(
+            maximum_remote_calls=6
+        ),
+    }
+    if GEMINI_THINKING_BUDGET >= 0:
+        gen_config_kwargs["thinking_config"] = types.ThinkingConfig(
+            thinking_budget=GEMINI_THINKING_BUDGET
+        )
 
-        tools_list: list[Any] = [
-            *[s for s in (fli_sess, tri_sess) if s is not None],
-            get_place_location,
-            get_smart_transit_route,
-            get_local_transit_route,
-            get_korea_transit_route,
-        ]
-        logger.info(
-            "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
-            GEMINI_MODEL,
-            len(tools_list),
+    try:
+        async with AsyncExitStack() as stack:
+            fli_sess = await _try_open_fli_mcp(stack)
+            tri_sess = await _try_open_trivago_mcp(stack)
+            mcp_pool.set_mcp_status(fli_sess is not None, tri_sess is not None)
+
+            tools_list: list[Any] = [
+                *[s for s in (fli_sess, tri_sess) if s is not None],
+                get_place_location,
+                get_smart_transit_route,
+                get_local_transit_route,
+                get_korea_transit_route,
+            ]
+            logger.info(
+                "開始呼叫 Gemini（模型=%s，已掛載工具數=%d，已耗時=%.1fs）",
+                GEMINI_MODEL,
+                len(tools_list),
+                time.monotonic() - t_start,
+            )
+            chat = client.aio.chats.create(
+                model=GEMINI_MODEL,
+                history=formatted_history,
+                config=types.GenerateContentConfig(tools=tools_list, **gen_config_kwargs),
+            )
+            primary_budget = max(25.0, min(55.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 22.0))
+            async with asyncio.timeout(primary_budget):
+                response = await chat.send_message(effective_user_query)
+            logger.info("Gemini 回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
+            return (response.text or "").strip()
+    except TimeoutError:
+        logger.warning(
+            "外部 MCP 即時查詢超過 %.1fs 逾時，改以快速降級模式回覆。",
             time.monotonic() - t_start,
         )
-        chat = client.aio.chats.create(
+        fallback_chat = client.aio.chats.create(
             model=GEMINI_MODEL,
             history=formatted_history,
             config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT + static_mode_instruction,
+                system_instruction=(
+                    SYSTEM_PROMPT
+                    + static_mode_instruction
+                    + "\n\n【注意】目前外部即時機票／住宿比價連線逾時，請直接依你的旅遊知識提供清楚的「預估參考方案」，"
+                    "並在開頭以引用區塊註明「目前外部即時比價服務回應較慢，以下先提供預估參考航班、住宿與交通建議」。"
+                ),
                 temperature=0.3,
-                tools=tools_list,
+                thinking_config=types.ThinkingConfig(thinking_budget=0),
             ),
         )
-        remaining = max(20.0, AGENT_TIMEOUT_SEC - (time.monotonic() - t_start) - 2.0)
-        response = await asyncio.wait_for(chat.send_message(effective_user_query), timeout=remaining)
-        logger.info("Gemini 回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-        return (response.text or "").strip()
+        async with asyncio.timeout(20.0):
+            fb_resp = await fallback_chat.send_message(effective_user_query)
+        logger.info("快速降級模式回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
+        return (fb_resp.text or "").strip()
 
 
 # ==========================================
