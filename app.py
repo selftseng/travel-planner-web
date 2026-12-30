@@ -599,15 +599,60 @@ def _clean_trivago_url(url: Any) -> str:
         return u[:180]
 
 
+def _tokenize_urls_in_obj(obj: Any, registry: dict[str, str], reverse_map: dict[str, str]) -> Any:
+    """遞迴將工具資料中的長網址替換為極短純 ASCII 代號（https://lnk.local/L1），徹底根除輕量模型抄寫長網址產生亂碼迴圈。"""
+    if isinstance(obj, dict):
+        return {k: _tokenize_urls_in_obj(v, registry, reverse_map) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_tokenize_urls_in_obj(v, registry, reverse_map) for v in obj]
+    if isinstance(obj, str) and obj.startswith(("https://", "http://")) and len(obj) > 35:
+        token = reverse_map.get(obj)
+        if not token:
+            token = f"https://lnk.local/L{len(registry) + 1}"
+            registry[token] = obj
+            reverse_map[obj] = token
+        return token
+    return obj
+
+
+def _tokenize_urls_in_text(text: str, registry: dict[str, str], reverse_map: dict[str, str]) -> str:
+    """將文字中的長網址替換為短代號 https://lnk.local/L1，讓模型零失真、零亂碼保留所有超連結。"""
+    if not text:
+        return ""
+
+    def _repl(match: re.Match[str]) -> str:
+        raw_url = match.group(0)
+        if len(raw_url) <= 35:
+            return raw_url
+        token = reverse_map.get(raw_url)
+        if not token:
+            token = f"https://lnk.local/L{len(registry) + 1}"
+            registry[token] = raw_url
+            reverse_map[raw_url] = token
+        return token
+
+    return re.sub(r"https?://[^\s)\]>\"']+", _repl, text)
+
+
+def _restore_url_tokens(text: str, registry: dict[str, str]) -> str:
+    """將模型回覆中的短代號 https://lnk.local/L1 精準還原為真實超連結（依代號長度由長到短替換防前綴衝突）。"""
+    if not text or not registry:
+        return text
+    out = text
+    for token in sorted(registry.keys(), key=len, reverse=True):
+        out = out.replace(token, registry[token])
+    return out
+
+
 def _sanitize_llm_output(text: str) -> str:
-    """清除模型偶發的長網址高熵退化亂碼（如重複緬甸文或無限重複字元），並修補未閉合的 Markdown 連結。"""
+    """清除模型偶發的長網址高熵退化亂碼（如重複古吉拉特文／緬甸文或無限重複字元），並修補未閉合的 Markdown 連結。"""
     if not text:
         return ""
     # 1. 移除連結中殘留的 &cds=... 高熵追蹤參數與後續異常字元
     cleaned = re.sub(r"&cds=[^\s)\]]+", "", text)
-    # 2. 移除模型退化產生的異常緬甸文／重複字元迴圈（連續 4 字以上緬甸文或 1~6 字重複 12 次以上）
-    cleaned = re.sub(r"[\u1000-\u109F]{4,}", "", cleaned)
-    cleaned = re.sub(r"([^\s]{1,6})\1{11,}", "", cleaned)
+    # 2. 移除模型退化產生的異常印度／東南亞文字亂碼塊（含古吉拉特文 \u0A80-\u0AFF、緬甸文 \u1000-\u109F 等）及重複字元迴圈
+    cleaned = re.sub(r"[\u0900-\u109F]{4,}", "", cleaned)
+    cleaned = re.sub(r"([^\s]{1,6})\1{7,}", "", cleaned)
     # 3. 修補因亂碼被截斷而未閉合的 Markdown 連結（例如 [前往 trivago 預訂](https://... 缺少右括號）
     cleaned = re.sub(
         r"(\[[^\]\n]{1,60}\]\(https://[^\s)\]]+)(?=\s|$)",
@@ -1687,10 +1732,17 @@ def run_travel_agent(
     if client is None:
         raise RuntimeError("GEMINI_API_KEY 未設定")
 
+    url_registry: dict[str, str] = {}
+    url_reverse: dict[str, str] = {}
+
     formatted_history = [
         types.Content(
             role=item["role"],
-            parts=[types.Part.from_text(text=item["text"][:CHAT_CONTEXT_ITEM_CHARS])],
+            parts=[
+                types.Part.from_text(
+                    text=_tokenize_urls_in_text(item["text"][:CHAT_CONTEXT_ITEM_CHARS], url_registry, url_reverse)
+                )
+            ],
         )
         for item in history[-(CHAT_CONTEXT_TURNS * 2) :]
     ]
@@ -1699,11 +1751,12 @@ def run_travel_agent(
     prefetched = _prefetch_live_mcp_data(trip_meta, mode)
     final_prompt = effective_user_query
     if prefetched:
+        tokenized_prefetched = _tokenize_urls_in_obj(prefetched, url_registry, url_reverse)
         final_prompt = (
             f"{effective_user_query}\n\n"
             f"---\n"
-            f"【系統已即時預抓之外部 MCP 資料（請優先採用其中真實飯店／航班與連結，不必重複呼叫同工具）】\n"
-            f"```json\n{json.dumps(prefetched, ensure_ascii=False)}\n```"
+            f"【系統已即時預抓之外部 MCP 資料（請優先採用其中真實飯店／航班與連結，不必重複呼叫同工具；資料中的 `https://lnk.local/L...` 為系統自動代換的真實超連結代號，請原樣填入 Markdown 連結中）】\n"
+            f"```json\n{json.dumps(tokenized_prefetched, ensure_ascii=False)}\n```"
         )
 
     # 若已預抓完 trivago/Fli，主呼叫改為單次快速生成（保留交通／景點／網誌工具供需要時呼叫）
@@ -1741,8 +1794,8 @@ def run_travel_agent(
         return chat.send_message(final_prompt)
 
     response = _call_with_503_retry(_invoke)
-    logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs）。", time.monotonic() - t_start)
-    return _sanitize_llm_output(response.text or "")
+    logger.info("Gemini 即時工具回覆完成（總耗時=%.1fs，還原連結數=%d）。", time.monotonic() - t_start, len(url_registry))
+    return _restore_url_tokens(_sanitize_llm_output(response.text or ""), url_registry)
 
 
 # ==========================================
@@ -3777,7 +3830,10 @@ def compile_plan():
             source_blocks.append(f"### 第 {turn_idx} 輪｜使用者提問與需求\n{cleaned}")
         else:
             source_blocks.append(f"### 第 {max(turn_idx, 1)} 輪｜顧問完整查詢回覆\n{cleaned}")
-    merged_source = "\n\n---\n\n".join(source_blocks)
+    merged_source_raw = "\n\n---\n\n".join(source_blocks)
+    pdf_url_registry: dict[str, str] = {}
+    pdf_url_reverse: dict[str, str] = {}
+    merged_source = _tokenize_urls_in_text(merged_source_raw, pdf_url_registry, pdf_url_reverse)
 
     compile_prompt = (
         "請你扮演專業精品旅遊編輯，將下方使用者與顧問在本次會話中**每一輪所有提問與完整回覆**，"
@@ -3820,7 +3876,7 @@ def compile_plan():
                 config=types.GenerateContentConfig(**kwargs),
             )
         )
-        plan_md = _sanitize_llm_output(resp.text or "")
+        plan_md = _restore_url_tokens(_sanitize_llm_output(resp.text or ""), pdf_url_registry)
         if not plan_md:
             return jsonify({"error": "AI 未產生彙整內容"}), 502
         return jsonify({"plan_markdown": plan_md})
