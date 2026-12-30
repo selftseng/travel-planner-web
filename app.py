@@ -499,7 +499,7 @@ def search_hotels_trivago(
                 "rooms": max(1, int(rooms or 1)),
                 "currency": "TWD",
                 "country": "TW",
-                "language": "zh-Hant",
+                "language": "ZH_HANT_TW",
             },
         },
     }
@@ -509,7 +509,7 @@ def search_hotels_trivago(
         "User-Agent": "travel-planner-web/1.0",
     }
     try:
-        res = http_session.post(TRIVAGO_MCP_URL, json=payload, headers=headers, timeout=15)
+        res = http_session.post(TRIVAGO_MCP_URL, json=payload, headers=headers, timeout=18)
         res.raise_for_status()
         data = res.json()
         raw_text = ""
@@ -517,45 +517,147 @@ def search_hotels_trivago(
             if isinstance(item, dict) and item.get("type") == "text":
                 raw_text += item.get("text", "")
 
-        # 擷取內嵌 JSON 的 output 飯店陣列並精簡欄位（去圖檔與雜訊，大幅省 Token 與加速）
+        # 使用 raw_decode 擷取內嵌 JSON（避免尾端附加文字造成 JSONDecodeError），並解析字串型 output
         hotels_summary: list[dict[str, Any]] = []
         json_start = raw_text.find("{")
         if json_start != -1:
             try:
-                embedded = json.loads(raw_text[json_start:])
-                output_list = embedded.get("output") or []
+                embedded, _ = json.JSONDecoder().raw_decode(raw_text, json_start)
+                output_list = embedded.get("output")
+                if isinstance(output_list, str):
+                    output_list = json.loads(output_list)
                 if isinstance(output_list, list):
                     for h in output_list[:6]:
                         if not isinstance(h, dict):
                             continue
+                        deals = h.get("deals") or []
+                        best_deal = deals[0] if (isinstance(deals, list) and deals and isinstance(deals[0], dict)) else {}
+                        attrs = [
+                            a.get("name")
+                            for a in (best_deal.get("price_attributes") or [])
+                            if isinstance(a, dict) and a.get("name")
+                        ]
                         hotels_summary.append(
                             {
-                                "name": h.get("name") or h.get("accommodationName"),
-                                "stars": h.get("rating") or h.get("hotelRating"),
-                                "review_score": h.get("reviewRating") or h.get("ratingValue"),
-                                "price_per_night": h.get("pricePerNight") or h.get("price"),
-                                "total_price": h.get("totalPrice") or h.get("stayPrice"),
-                                "url": h.get("url") or h.get("bookingUrl") or h.get("trivagoUrl"),
-                                "location": h.get("location") or h.get("address"),
+                                "name": h.get("accommodation_name") or h.get("name"),
+                                "stars": h.get("hotel_rating"),
+                                "review_score": h.get("review_rating"),
+                                "review_count": h.get("review_count"),
+                                "distance": (h.get("distance") or "").strip(),
+                                "advertiser": best_deal.get("advertiser"),
+                                "price_per_night": best_deal.get("price_per_night"),
+                                "price_per_stay": best_deal.get("price_per_stay"),
+                                "booking_url": best_deal.get("deal_url"),
+                                "tags": attrs,
                             }
                         )
-            except Exception:
-                pass
+            except Exception as parse_exc:
+                logger.warning("trivago JSON 解析失敗：%s", parse_exc)
 
-        _MCP_LAST_STATUS["trivago_ok"] = True
+        _MCP_LAST_STATUS["trivago_ok"] = bool(hotels_summary)
         logger.info(
-            "trivago MCP 查詢成功（query=%s，筆數=%d，耗時=%.1fs）。",
+            "trivago MCP 查詢完成（query=%s，筆數=%d，耗時=%.1fs）。",
             query,
             len(hotels_summary),
             time.monotonic() - t0,
         )
         if hotels_summary:
-            return {"source": "trivago_mcp", "query": query, "arrival": arrival, "departure": departure, "hotels": hotels_summary}
-        return {"source": "trivago_mcp", "raw": raw_text[:2800]}
+            return {
+                "source": "trivago_mcp",
+                "query": query,
+                "arrival": arrival,
+                "departure": departure,
+                "hotels": hotels_summary,
+            }
+        return {"source": "trivago_mcp", "error": f"trivago 未回傳符合飯店：{raw_text[:300]}"}
     except Exception as exc:
         _MCP_LAST_STATUS["trivago_ok"] = False
         logger.warning("trivago MCP 查詢失敗（%.1fs）：%s", time.monotonic() - t0, exc)
         return {"source": "trivago_mcp", "error": f"trivago 即時比價暫時失敗（{exc}），請改以市場參考房價預估。"}
+
+
+def _try_fli_python_api(
+    origin_airport: str,
+    destination_airport: str,
+    departure_date: str,
+    return_date: str = "",
+) -> Optional[dict[str, Any]]:
+    """優先直接呼叫同環境的 `fli` Python API（免開子行程，速度更快且穩定）。"""
+    try:
+        from fli.models import Airport, FlightSearchFilters, FlightSegment, PassengerInfo, TripType
+        from fli.search import SearchFlights
+    except Exception:
+        return None
+
+    t0 = time.monotonic()
+    try:
+        orig_enum = getattr(Airport, origin_airport.upper(), None)
+        dest_enum = getattr(Airport, destination_airport.upper(), None)
+        if orig_enum is None or dest_enum is None:
+            return None
+
+        segments = [
+            FlightSegment(
+                departure_airport=[[orig_enum, 0]],
+                arrival_airport=[[dest_enum, 0]],
+                travel_date=departure_date,
+            )
+        ]
+        trip_type = TripType.ONE_WAY
+        if return_date:
+            segments.append(
+                FlightSegment(
+                    departure_airport=[[dest_enum, 0]],
+                    arrival_airport=[[orig_enum, 0]],
+                    travel_date=return_date,
+                )
+            )
+            trip_type = TripType.ROUND_TRIP
+
+        filters = FlightSearchFilters(
+            passenger_info=PassengerInfo(adults=1),
+            flight_segments=segments,
+            trip_type=trip_type,
+        )
+        raw_results = SearchFlights().search(filters, top_n=5)
+        if not raw_results:
+            return None
+
+        flights_out: list[Any] = []
+        for item in raw_results[:5]:
+            if hasattr(item, "model_dump"):
+                flights_out.append(item.model_dump(mode="json"))
+            elif isinstance(item, tuple):
+                flights_out.append(
+                    [x.model_dump(mode="json") if hasattr(x, "model_dump") else str(x) for x in item]
+                )
+            else:
+                flights_out.append(str(item))
+
+        _MCP_LAST_STATUS["fli_ok"] = True
+        logger.info(
+            "Fli Python API 查詢成功（%s->%s，筆數=%d，耗時=%.1fs）。",
+            origin_airport.upper(),
+            destination_airport.upper(),
+            len(flights_out),
+            time.monotonic() - t0,
+        )
+        gf_url = (
+            f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
+            f"+to+{destination_airport.upper()}+on+{departure_date}"
+            + (f"+through+{return_date}" if return_date else "")
+            + "&curr=TWD&hl=zh-TW"
+        )
+        return {
+            "source": "fli_python_api",
+            "origin": origin_airport.upper(),
+            "destination": destination_airport.upper(),
+            "booking_search_url": gf_url,
+            "flights": flights_out,
+        }
+    except Exception as exc:
+        logger.warning("Fli Python API 呼叫失敗，改用 fli-mcp STDIO 備援（%.1fs）：%s", time.monotonic() - t0, exc)
+        return None
 
 
 def search_flights_fli(
@@ -566,16 +668,30 @@ def search_flights_fli(
     adults: int = 1,
 ) -> dict[str, Any]:
     """
-    透過容器內 `fli-mcp`（STDIO JSON-RPC 2.0）即時查詢來回或單程機票，含 18 秒嚴格逾時保護。
+    優先透過同行程 `fli` API 查詢即時 Google Flights，失敗時備援容器內 `fli-mcp`（STDIO JSON-RPC 2.0）。
     - origin_airport / destination_airport: 3 碼 IATA 機場代碼（如 TPE、TSA、RMQ、KHH、ICN、NRT、KIX）
     - departure_date / return_date: YYYY-MM-DD
     """
+    direct = _try_fli_python_api(origin_airport, destination_airport, departure_date, return_date)
+    if direct is not None:
+        return direct
+
     executable = shutil.which("fli-mcp")
+    gf_url = (
+        f"https://www.google.com/travel/flights?q=Flights+from+{origin_airport.upper()}"
+        f"+to+{destination_airport.upper()}+on+{departure_date}"
+        + (f"+through+{return_date}" if return_date else "")
+        + "&curr=TWD&hl=zh-TW"
+    )
     if not executable:
-        return {"source": "fli_mcp", "error": "環境未安裝 fli-mcp，請改以市場參考票價預估。"}
+        return {
+            "source": "fli_mcp",
+            "booking_search_url": gf_url,
+            "error": "環境未安裝 fli-mcp，請改以市場參考票價預估並附上 Google Flights 查詢連結。",
+        }
 
     t0 = time.monotonic()
-    deadline = t0 + 12.0
+    deadline = t0 + 18.0
     proc: Optional[subprocess.Popen] = None
 
     def _read_rpc_reply(expected_id: int) -> Optional[dict[str, Any]]:
@@ -690,10 +806,23 @@ def search_flights_fli(
         return {"source": "fli_mcp", "tool": tool_name, "result": raw_res[:3200]}
     except Exception as exc:
         _MCP_LAST_STATUS["fli_ok"] = False
-        logger.warning("Fli MCP 查詢失敗或逾時（%.1fs）：%s", time.monotonic() - t0, exc)
+        stderr_out = ""
+        if proc is not None and proc.stderr is not None:
+            try:
+                if proc.poll() is not None:
+                    stderr_out = (proc.stderr.read() or "").strip()[:300]
+            except Exception:
+                pass
+        logger.warning(
+            "Fli MCP 查詢失敗或逾時（%.1fs）：%s | stderr=%s",
+            time.monotonic() - t0,
+            exc,
+            stderr_out,
+        )
         return {
             "source": "fli_mcp",
-            "error": f"Fli 即時機票查詢逾時或失敗（{exc}），請改以市場合理參考票價預估並告知使用者。",
+            "booking_search_url": gf_url,
+            "error": f"Fli 即時機票查詢失敗（{exc}），請提供市場參考票價並附上 booking_search_url 訂購連結。",
         }
     finally:
         if proc is not None:
@@ -867,7 +996,7 @@ SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精�
 2. 【查來回機票（出發地優先）】：需要航班資訊時，優先調用 Fli MCP 工具查詢真實班次，**務必優先以使用者選定的出發地機場搜尋**（台北優先 TPE／TSA、台中優先 RMQ、高雄優先 KHH；若該出發地無直飛航班，請先明確告知，再提供轉機或鄰近機場替代方案），並依據日期或預計天數**同時列出「去程」與「回程」完整班次、起降時間與來回參考票價（標明每人價與全體總價）**。
 3. 【定座標與景點】：規劃交通、住宿或周邊景點美食時，使用 `get_place_location` 取得評分、地址與精確座標。
 4. 【智慧交通分流】：一律優先調用 `get_smart_transit_route(origin, destination)`；該工具會自動偵測韓國地點並分流至 Kakao Mobility API（回傳計程車費、過路費與導航指引），其餘國家則自動使用 Google Routes API。韓國行程請同時補充地鐵／機場快線轉乘建議。
-5. 【訂房建議與總預算扣除規則】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先使用 trivago MCP 工具比價，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費試算**、機場與商圈交通優勢及外部預訂連結；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
+5. 【訂房建議與總預算扣除規則（必附訂購連結）】：依據輸入天數換算出的實際住宿晚數（天數 − 1 晚），優先採用 trivago MCP 回傳的真實飯店資料，清楚列出：飯店名稱、星級／評分、**入住～退房晚數**、**每晚參考價與總住宿費**、機場與商圈交通優勢，**並務必為每間飯店附上可點擊的 Markdown 訂購連結（`[前往 trivago 比價預訂](booking_url)`），機票區也請附上 `[前往 Google Flights 查詢訂購](booking_search_url)`**；若逢紅眼班機則主動加註提早入住或 24 小時寄放行李建議。
    - **已設定總預算且選定來回機票時**：必須以「總預算 − 來回機票總費」作為住宿參考價格上限；若扣除後找不到符合預算上限的住宿，務必明確回覆「**目前沒有合適的住宿方案，建議調整總預算或降低機票預算。**」。
    - **未輸入總預算時**：務必先計算查得的來回機票與實際晚數住宿之**平均參考總價**，再以**「平均價格 ＋ 20%」作為建議總預算**（明確標示平均價與 ＋20% 後的建議總預算），再依此建議總預算提供來回機票與訂房建議。
 6. 【誠實透明】：若某項外部工具暫時無法連線或未設定 API Key，請誠實標註資料限制，切勿憑空捏造即時票價。
@@ -1065,12 +1194,12 @@ def _prefetch_live_mcp_data(trip_meta: Optional[dict[str, str]], mode: str) -> d
         )
         if fut_hotel is not None:
             try:
-                results["trivago_live_hotels"] = fut_hotel.result(timeout=16)
+                results["trivago_live_hotels"] = fut_hotel.result(timeout=20)
             except Exception as exc:
                 results["trivago_live_hotels"] = {"error": str(exc)}
         if fut_flight is not None:
             try:
-                results["fli_live_flights"] = fut_flight.result(timeout=14)
+                results["fli_live_flights"] = fut_flight.result(timeout=20)
             except Exception as exc:
                 results["fli_live_flights"] = {"error": str(exc)}
 
