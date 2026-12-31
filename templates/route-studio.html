@@ -1912,10 +1912,13 @@
         <section id="picksSection" class="editorial-card" aria-label="在地景點與美食建議">
           <div class="card-meta-bar">
             <div>
-              <div class="section-kicker">CURATED PICKS</div>
+              <div class="section-kicker">CURATED PICKS · RANKED TOP 12</div>
               <h2 id="recHeading" class="editorial-h2">精選景點與美食建議</h2>
             </div>
-            <div id="recFilterChips" class="chip-row" role="tablist" aria-label="篩選分類"></div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button id="btnDiscoverRefresh" class="btn-soft btn-sm" type="button">即時搜尋最新推薦</button>
+              <div id="recFilterChips" class="chip-row" role="tablist" aria-label="篩選分類"></div>
+            </div>
           </div>
           <div class="perspective-bar">
             <div>
@@ -2581,6 +2584,9 @@
         planIsStale: true,
         isLoading: false,
         isNarrativeLoading: false,
+        isDiscoverLoading: false,
+        discoveredPicks: null,
+        reservePool: [],
         lastError: null,
         lastPlanResponse: null,
         lastNarrative: null,
@@ -2635,6 +2641,9 @@
           routeNotices: [],
           isLoading: false,
           isNarrativeLoading: false,
+          isDiscoverLoading: false,
+          discoveredPicks: null,
+          reservePool: [],
           lastError: null,
           lastPlanResponse: null,
           lastNarrative: null,
@@ -2657,7 +2666,9 @@
     let state = loadDraftState();
     let saveTimer = null;
     let narrativeAbortCtrl = null;
+    let discoverAbortCtrl = null;
     const narrativeCache = new Map();
+    const discoverCache = new Map();
     let leafletMap = null;
     let leafletLayerGroup = null;
     let gmapsInstance = null;
@@ -2679,7 +2690,10 @@
     function scheduleSave(nextState) {
       clearTimeout(saveTimer);
       saveTimer = setTimeout(() => {
-        const { lastPlanResponse, lastNarrative, isLoading, isNarrativeLoading, lastError, routeNotices, ...draft } = nextState;
+        const {
+          lastPlanResponse, lastNarrative, discoveredPicks, reservePool,
+          isLoading, isNarrativeLoading, isDiscoverLoading, lastError, routeNotices, ...draft
+        } = nextState;
         try {
           localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
         } catch {
@@ -2734,6 +2748,7 @@
           }
           pwdEl.value = "";
           authOverlay.classList.add("hidden");
+          fetchDiscoverPicks(false);
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
@@ -2743,6 +2758,9 @@
     }
 
     render();
+    if (document.body.getAttribute("data-require-password") !== "1") {
+      fetchDiscoverPicks(false);
+    }
     }
 
     function dispatchReducer(action) {
@@ -2787,6 +2805,7 @@
           }
           pwdEl.value = "";
           authOverlay.classList.add("hidden");
+          fetchDiscoverPicks(false);
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
@@ -2796,6 +2815,9 @@
     }
 
     render();
+    if (document.body.getAttribute("data-require-password") !== "1") {
+      fetchDiscoverPicks(false);
+    }
     }
 
     function getStopsDaySum(stops) {
@@ -2838,9 +2860,12 @@
           routeNotices: [{ severity: "info", text: `已切換至「${country}」，預設先以「${stops[0].city}」起手，可視需要再點擊加入其他城市。` }],
           lastPlanResponse: null,
           lastError: null,
+          discoveredPicks: null,
+          reservePool: [],
         },
         { markStale: true }
       );
+      fetchDiscoverPicks(false);
     }
 
     function addCityToRoute(cityName) {
@@ -2859,7 +2884,8 @@
       ];
       const withRoles = assignDefaultRoles(appended);
       const dist = distributeUnlockedDays(withRoles, state.totalDays);
-      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [] }, { markStale: true });
+      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [], discoveredPicks: null, reservePool: [] }, { markStale: true });
+      fetchDiscoverPicks(false);
     }
 
     function updateStop(stopId, patch) {
@@ -2881,7 +2907,8 @@
       const filtered = state.stops.filter((s) => s.stop_id !== stopId);
       const withRoles = assignDefaultRoles(filtered);
       const dist = distributeUnlockedDays(withRoles, state.totalDays);
-      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [] }, { markStale: true });
+      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [], discoveredPicks: null, reservePool: [] }, { markStale: true });
+      fetchDiscoverPicks(false);
     }
 
     function moveStop(index, delta) {
@@ -3117,6 +3144,67 @@
       return "social_news";
     }
 
+    /* 呼叫 discover_bp.py (/api/studio/discover)：依評分與熱度排名，前 12 顯示、其餘預存於 reservePool */
+    async function fetchDiscoverPicks(forceRefresh = false) {
+      const cfg = getCountryConfig(state.country);
+      const cities = [...new Set(state.stops.map((s) => s.city).filter(Boolean))].slice(0, 4);
+      if (cities.length === 0) return;
+
+      const cacheKey = `${state.country}|${cfg.locale}|${state.searchPerspective}|${cities.join(",")}`;
+      if (!forceRefresh && discoverCache.has(cacheKey)) {
+        const cached = discoverCache.get(cacheKey);
+        setState({
+          isDiscoverLoading: false,
+          discoveredPicks: cached.display_picks || [],
+          reservePool: cached.reserve_pool || [],
+        });
+        return;
+      }
+
+      if (discoverAbortCtrl) discoverAbortCtrl.abort();
+      discoverAbortCtrl = new AbortController();
+      const { signal } = discoverAbortCtrl;
+
+      const seedPicks = [];
+      for (const c of cities) {
+        for (const p of cfg.picks[c] || []) {
+          seedPicks.push({ ...p, city: c });
+        }
+      }
+
+      setState({ isDiscoverLoading: true });
+      try {
+        const resp = await fetch("/api/studio/discover", {
+          method: "POST",
+          headers: getCsrfHeaders(),
+          signal,
+          body: JSON.stringify({
+            country: state.country,
+            locale_profile: cfg.locale,
+            cities,
+            search_perspective: state.searchPerspective || "local",
+            seed_picks: seedPicks,
+            force_refresh: forceRefresh,
+          }),
+        });
+        if (!resp.ok) {
+          setState({ isDiscoverLoading: false });
+          return;
+        }
+        const data = await resp.json();
+        if (discoverCache.size > 30) discoverCache.clear();
+        discoverCache.set(cacheKey, data);
+        setState({
+          isDiscoverLoading: false,
+          discoveredPicks: Array.isArray(data.display_picks) ? data.display_picks : [],
+          reservePool: Array.isArray(data.reserve_pool) ? data.reserve_pool : [],
+        });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        setState({ isDiscoverLoading: false });
+      }
+    }
+
     /* 呼叫後端 Gemini 低階模型端點，內建記憶體快取與 AbortController 防競態覆寫 */
     async function fetchNarrative(planData, tierKey) {
       const cfg = getCountryConfig(state.country);
@@ -3166,6 +3254,7 @@
             recommendation_channel: state.recChannel || "all",
             stops: state.stops,
             candidates: state.candidates,
+            reserve_pool: state.reservePool || [],
             place_hints: hints,
             plan_response: planData,
           }),
@@ -3389,7 +3478,10 @@
             setState({
               stops: [{ stop_id: "s1", city, role: "entry", days: state.totalDays, locked: false, order: 0 }],
               activeCity: city,
+              discoveredPicks: null,
+              reservePool: [],
             });
+            fetchDiscoverPicks(false);
           } else if (!already) {
             addCityToRoute(city);
           }
@@ -3699,17 +3791,38 @@
 
       const addedIds = new Set((state.candidates || []).map((c) => c.place_id));
       const allItems = [];
-      for (const city of routeCities) {
-        for (const p of cfg.picks[city] || []) {
+      if (Array.isArray(state.discoveredPicks) && state.discoveredPicks.length > 0) {
+        for (const p of state.discoveredPicks) {
+          const pCity = p.city || routeCities[0] || "";
           if (state.recFilter === "all" || p.category === state.recFilter) {
-            allItems.push({ city, pick: p });
+            allItems.push({ city: pCity, pick: p });
+          }
+        }
+      } else {
+        for (const city of routeCities) {
+          for (const p of cfg.picks[city] || []) {
+            if (state.recFilter === "all" || p.category === state.recFilter) {
+              allItems.push({ city, pick: p });
+            }
           }
         }
       }
       const items = allItems.slice(0, 12);
+      const reserveCount = Array.isArray(state.reservePool) ? state.reservePool.length : 0;
+      const btnRefresh = document.getElementById("btnDiscoverRefresh");
+      if (btnRefresh) {
+        btnRefresh.disabled = Boolean(state.isDiscoverLoading);
+        btnRefresh.textContent = state.isDiscoverLoading ? "搜尋排名中…" : "即時搜尋最新推薦";
+      }
       const recHint = document.getElementById("recCountHint");
       if (recHint) {
-        recHint.textContent = `已依所選城市整理 ${items.length} 項精選景點與美食（單頁上限 12 項，保留原文店名供座標查詢）。`;
+        if (state.isDiscoverLoading) {
+          recHint.textContent = "正在依 Google Places 評分與社群熱度即時排序推薦…";
+        } else if (reserveCount > 0) {
+          recHint.textContent = `依評分與熱度精選前 ${items.length} 項顯示（上限 12 項；另有 ${reserveCount} 項高評價備選已預存，將於行程規劃時自動納入參考）。`;
+        } else {
+          recHint.textContent = `已依所選城市與評分熱度整理 ${items.length} 項景點與美食建議（上限 12 項，保留原文店名供座標查詢）。`;
+        }
       }
 
       if (items.length === 0) {
@@ -3750,6 +3863,13 @@
           rTag.className = "mini-tag";
           rTag.textContent = "雨備";
           tags.appendChild(rTag);
+        }
+
+        if (pick.rating) {
+          const ratingTag = document.createElement("span");
+          ratingTag.className = "mini-tag food";
+          ratingTag.textContent = `★ ${Number(pick.rating).toFixed(1)}`;
+          tags.appendChild(ratingTag);
         }
 
         if (pick.sourceTag) {
@@ -4549,8 +4669,15 @@
       applyTheme(cur === "dark" ? "light" : "dark");
     };
 
-    document.getElementById("btnPerspectiveLocal").onclick = () => setState({ searchPerspective: "local" });
-    document.getElementById("btnPerspectiveTw").onclick = () => setState({ searchPerspective: "tw_tourist" });
+    document.getElementById("btnDiscoverRefresh").onclick = () => fetchDiscoverPicks(true);
+    document.getElementById("btnPerspectiveLocal").onclick = () => {
+      setState({ searchPerspective: "local", discoveredPicks: null, reservePool: [] });
+      fetchDiscoverPicks(false);
+    };
+    document.getElementById("btnPerspectiveTw").onclick = () => {
+      setState({ searchPerspective: "tw_tourist", discoveredPicks: null, reservePool: [] });
+      fetchDiscoverPicks(false);
+    };
 
     document.getElementById("btnBannerReplan").onclick = runPlan;
     document.getElementById("btnOneClickPlan").onclick = oneClickPlan;
@@ -4678,6 +4805,7 @@
           }
           pwdEl.value = "";
           authOverlay.classList.add("hidden");
+          fetchDiscoverPicks(false);
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
@@ -4687,6 +4815,9 @@
     }
 
     render();
+    if (document.body.getAttribute("data-require-password") !== "1") {
+      fetchDiscoverPicks(false);
+    }
     };
 
     document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
@@ -4727,6 +4858,7 @@
           }
           pwdEl.value = "";
           authOverlay.classList.add("hidden");
+          fetchDiscoverPicks(false);
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
@@ -4736,6 +4868,9 @@
     }
 
     render();
+    if (document.body.getAttribute("data-require-password") !== "1") {
+      fetchDiscoverPicks(false);
+    }
   </script>
 </body>
 </html>

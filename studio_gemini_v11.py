@@ -352,7 +352,7 @@ def _build_fallback_markdown(payload: dict[str, Any], model: str, reason: str) -
     }
     place_hints: dict[str, dict[str, Any]] = {}
     hints_by_city: dict[str, list[dict[str, Any]]] = {}
-    for h in payload.get("place_hints") or []:
+    for h in [*(payload.get("reserve_pool") or []), *(payload.get("place_hints") or [])]:
         if isinstance(h, dict) and h.get("name"):
             place_hints[str(h["name"])] = h
             h_city = str(h.get("city") or "")
@@ -549,6 +549,19 @@ def _build_user_prompt(payload: dict[str, Any], prefetched: dict[str, Any]) -> s
             for c in (payload.get("candidates") or [])[:60]
             if isinstance(c, dict)
         ],
+        "reserve_high_rated_pool": [
+            {
+                "name": str(r.get("name") or "")[:80],
+                "local_name": str(r.get("local_name") or "")[:80] if r.get("local_name") else None,
+                "city": str(r.get("city") or "")[:40],
+                "category": str(r.get("category") or "attraction")[:24],
+                "rating": r.get("rating"),
+                "address": str(r.get("address") or "")[:120],
+                "map_url": r.get("map_url"),
+            }
+            for r in (payload.get("reserve_pool") or [])[:20]
+            if isinstance(r, dict) and r.get("name")
+        ],
     }
     if prefetched:
         compact_input.update(prefetched)
@@ -560,7 +573,8 @@ def _build_user_prompt(payload: dict[str, Any], prefetched: dict[str, Any]) -> s
     )
 
     return (
-        f"請根據以下條件規劃完整的 {country} {len(days_list)} 天「{tier_info['label']}」旅遊行程與交通美食攻略{length_hint}\n\n"
+        f"請根據以下條件規劃完整的 {country} {len(days_list)} 天「{tier_info['label']}」旅遊行程與交通美食攻略{length_hint}\n"
+        "（若有 `reserve_high_rated_pool` 預存的高評分景點與美食，請視動線順路度優先挑入未排滿的天數與時段中！）\n\n"
         f"```json\n{json.dumps(compact_input, ensure_ascii=False)}\n```"
     )
 

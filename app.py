@@ -4365,6 +4365,7 @@ if STUDIO_ROUTE_PATH in {"/", "/health", "/ask"} or STUDIO_ROUTE_PATH.startswith
 
 try:
     from studio_bp import create_studio_blueprint
+    from discover_bp import create_discover_blueprint
 
     app.register_blueprint(
         create_studio_blueprint(
@@ -4377,6 +4378,14 @@ try:
             place_fn=get_place_location,
             transit_fn=get_smart_transit_route,
             blog_fn=search_travel_blogs,
+        )
+    )
+    app.register_blueprint(
+        create_discover_blueprint(
+            genai_client=client,
+            model_name=GEMINI_ESTIMATE_MODEL,
+            place_fn=get_place_location,
+            auth_decorator=require_auth,
         )
     )
 except Exception as _studio_err:
