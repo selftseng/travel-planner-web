@@ -334,74 +334,6 @@ def _prefetch_real_context(
     return {k: v for k, v in prefetched.items() if v}
 
 
-def _build_section5_appendix(payload: dict[str, Any], prefetched: dict[str, Any]) -> str:
-    """組合第五點附註：整理探索搜尋與預存池中的熱門景點與美食（名稱、地點、地圖連結），零額外 Token 成本。"""
-    country = str(payload.get("country") or "")
-    stops = [s for s in (payload.get("stops") or []) if isinstance(s, dict) and s.get("city")]
-    default_city = str(stops[0]["city"]) if stops else country
-
-    pool: list[dict[str, Any]] = []
-    # 優先納入預存高評價池（reserve_pool），再補上顯示清單（discovered_picks）、Google Places 預抓與 place_hints
-    for src in (
-        payload.get("reserve_pool") or [],
-        payload.get("discovered_picks") or [],
-        payload.get("place_hints") or [],
-    ):
-        for item in src:
-            if isinstance(item, dict) and item.get("name"):
-                pool.append(item)
-
-    for key, places in (prefetched.get("prefetched_places") or {}).items():
-        city_hint = str(key).split("_")[0] if "_" in str(key) else default_city
-        for p in places or []:
-            if not isinstance(p, dict):
-                continue
-            raw_disp = p.get("displayName")
-            name = str(raw_disp.get("text") or "").strip() if isinstance(raw_disp, dict) else str(p.get("name") or "").strip()
-            if not name:
-                continue
-            pool.append({
-                "city": city_hint,
-                "name": name,
-                "local_name": "",
-                "rating": p.get("rating"),
-                "address": str(p.get("formattedAddress") or p.get("address") or city_hint),
-                "map_url": p.get("googleMapsUri") or p.get("google_maps_uri"),
-            })
-
-    seen: set[str] = set()
-    rows: list[str] = []
-    for item in pool:
-        name = str(item.get("name") or "").strip()[:80]
-        if not name:
-            continue
-        norm = name.lower()
-        if norm in seen:
-            continue
-        seen.add(norm)
-        city = str(item.get("city") or default_city).strip()[:40]
-        local_name = str(item.get("local_name") or "").strip()[:80]
-        rating = item.get("rating")
-        rating_str = f"（★{round(float(rating), 1)}）" if isinstance(rating, (int, float)) and float(rating) > 0 else ""
-        disp_name = f"{name}（{local_name}）{rating_str}" if local_name else f"{name}{rating_str}"
-        addr = str(item.get("address") or item.get("area") or f"{city}市區").strip().replace("|", "／")[:120]
-        map_url = _safe_url(item.get("map_url"), _google_maps_url(city, name, local_name or None))
-        rows.append(f"| {disp_name.replace('|', '／')} | {addr} | [Google Maps ↗]({map_url}) |")
-        if len(rows) >= 15:
-            break
-
-    if not rows:
-        return ""
-
-    return "\n".join([
-        "",
-        "## 五、附註：搜尋熱門景點與美食建議",
-        "| 名稱 | 地點／地址 | 地圖連結 |",
-        "|---|---|---|",
-        *rows,
-    ])
-
-
 def _build_fallback_markdown(payload: dict[str, Any], model: str, reason: str, prefetched: dict[str, Any] | None = None) -> dict[str, Any]:
     """無可用 Gemini Client 時的完整結構化 Markdown 備援（確保每一天皆充實完整）。"""
     country = str(payload.get("country") or "日本")
@@ -557,16 +489,11 @@ def _build_fallback_markdown(payload: dict[str, Any], model: str, reason: str, p
         "- 熱門名店與觀景台建議提早 1–2 週線上預約，避免現場久候影響動線。",
     ])
 
-    appendix = _build_section5_appendix(payload, prefetched or {})
-    full_md = "\n".join(lines + daily_sections)
-    if appendix and "## 五、" not in full_md:
-        full_md = f"{full_md}\n{appendix}"
-
     return {
         "source": "fallback_template",
         "model": model,
         "fallback_reason": reason,
-        "markdown": full_md,
+        "markdown": "\n".join(lines + daily_sections),
         "map_routes": _build_fallback_map_routes(daily_guides),
         "summary_table": summary_table,
         "daily_guides": daily_guides,
@@ -674,13 +601,6 @@ def generate_studio_narrative(
     prefetched = _prefetch_real_context(payload, place_fn, transit_fn, blog_fn)
     user_prompt = _build_user_prompt(payload, prefetched)
 
-    appendix_md = _build_section5_appendix(payload, prefetched)
-
-    def _with_appendix(md: str) -> str:
-        if appendix_md and "## 五、" not in md:
-            return f"{md.rstrip()}\n\n{appendix_md.lstrip()}"
-        return md
-
     # 1. 直接共用 Travel Planner 已初始化的 genai.Client
     if genai_client is not None:
         try:
@@ -724,7 +644,7 @@ def generate_studio_narrative(
                             "model": try_model,
                             "grounding_enabled": use_grounding,
                             "fallback_reason": None,
-                            "markdown": _with_appendix(cleaned_md),
+                            "markdown": cleaned_md,
                             "map_routes": map_routes,
                         }
                 except Exception as exc:
