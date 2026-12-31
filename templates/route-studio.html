@@ -66,6 +66,9 @@
       margin: 0;
       padding: 0;
       min-height: 100%;
+      width: 100%;
+      max-width: 100vw;
+      overflow-x: hidden;
     }
 
     body {
@@ -1358,6 +1361,170 @@
       min-height: 18px;
     }
 
+    /* 手機與平板專屬：快速跳轉導覽列（桌機隱藏） */
+    .mobile-jump-bar {
+      display: none;
+      position: sticky;
+      top: 0;
+      z-index: 25;
+      background: var(--surface-tint);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .mobile-jump-btn {
+      flex: 1;
+      min-width: 84px;
+      min-height: 36px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 12.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      text-align: center;
+    }
+
+    .mobile-jump-btn:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: var(--brand-soft);
+    }
+
+    .table-scroll-hint {
+      display: none;
+      font-size: 11px;
+      color: var(--ink-subtle);
+      text-align: right;
+      margin-bottom: 4px;
+    }
+
+    @media (max-width: 1024px) {
+      .mobile-jump-bar {
+        display: flex;
+      }
+
+      header.topbar {
+        position: relative;
+        padding: 12px 16px;
+      }
+
+      .sidebar {
+        padding: 16px;
+      }
+
+      .rec-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 768px) {
+      header.topbar {
+        padding: 10px 14px;
+        gap: 10px;
+      }
+
+      .brand-title {
+        font-size: 15.5px;
+      }
+
+      .brand-sub {
+        display: none;
+      }
+
+      .header-actions {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .header-actions .btn-primary {
+        flex: 1;
+        min-height: 40px;
+      }
+
+      .header-actions .nav-btn {
+        min-height: 40px;
+      }
+
+      /* 防止 iOS Safari 聚焦輸入框時自動放大畫面 */
+      input:not([type="checkbox"]):not([type="range"]), select {
+        font-size: 16px;
+        min-height: 40px;
+      }
+
+      .chip {
+        min-height: 34px;
+        padding: 6px 12px;
+      }
+
+      .stepper button {
+        min-width: 36px;
+        min-height: 38px;
+      }
+
+      .one-click-plan-card {
+        padding: 16px;
+      }
+
+      .one-click-plan-btn {
+        width: 100%;
+        min-height: 44px;
+      }
+
+      .table-scroll-hint {
+        display: block;
+      }
+
+      .handoff-box {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .handoff-table {
+        min-width: 460px;
+      }
+
+      .stage {
+        padding: 14px 12px calc(36px + env(safe-area-inset-bottom));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .form-grid,
+      .sidebar-btn-row,
+      .rec-grid,
+      .place-contact-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .custom-add-row {
+        grid-template-columns: 1fr 84px auto;
+      }
+
+      .stop-row {
+        gap: 6px;
+      }
+
+      .stop-city-input {
+        min-width: 0;
+      }
+
+      .pin-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .editorial-h2 {
+        font-size: 17.5px;
+      }
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1392,9 +1559,15 @@
     </div>
   </header>
 
+  <nav class="mobile-jump-bar" aria-label="行動版快速跳轉">
+    <button class="mobile-jump-btn" type="button" data-jump="#sidebarSection">1. 國家與天數</button>
+    <button class="mobile-jump-btn" type="button" data-jump="#picksSection">2. 景點美食</button>
+    <button class="mobile-jump-btn" type="button" data-jump="#editionsSection">3. 版本與行程</button>
+  </nav>
+
   <div class="workspace">
     <!-- 左側：旅程條件與多城市設定 Dossier -->
-    <aside class="sidebar" aria-label="旅程設定面板">
+    <aside id="sidebarSection" class="sidebar" aria-label="旅程設定面板">
       <div class="sidebar-head">
         <div class="dossier-kicker">ROUTE DOSSIER · V1.1</div>
         <h2>旅程條件與城市分配</h2>
@@ -1512,7 +1685,7 @@
         <div id="apiErrorBox" class="notice-bar error hidden"></div>
 
         <!-- 區塊 A：依所選城市推薦的景點與美食建議 -->
-        <section class="editorial-card" aria-label="在地景點與美食建議">
+        <section id="picksSection" class="editorial-card" aria-label="在地景點與美食建議">
           <div class="card-meta-bar">
             <div>
               <div class="section-kicker">CURATED PICKS</div>
@@ -1538,7 +1711,7 @@
         </section>
 
         <!-- 區塊 B：三個預算版本勾選與比較 -->
-        <section class="editorial-card" aria-label="三種預算版本選擇">
+        <section id="editionsSection" class="editorial-card" aria-label="三種預算版本選擇">
           <div class="card-meta-bar">
             <div>
               <div class="section-kicker">THREE BUDGET EDITIONS</div>
@@ -2275,7 +2448,15 @@
         ...(options.markStale ? { planIsStale: true } : {}),
       };
       scheduleSave(state);
-      const authOverlay = document.getElementById("authOverlay");
+      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sel = btn.getAttribute("data-jump");
+        const target = sel ? document.querySelector(sel) : null;
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -2320,7 +2501,15 @@
       const next = studioReducer(state, action);
       state = { ...state, ...next };
       scheduleSave(state);
-      const authOverlay = document.getElementById("authOverlay");
+      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sel = btn.getAttribute("data-jump");
+        const target = sel ? document.querySelector(sel) : null;
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -2835,6 +3024,10 @@
           lastPlanResponse: data,
           planIsStale: false,
         });
+        if (window.innerWidth <= 1024) {
+          const targetEl = document.getElementById("narrativeCard") || document.getElementById("itineraryCard");
+          if (targetEl) targetEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
         await fetchNarrative(data, targetTier);
       } catch (err) {
         setState({
@@ -3821,6 +4014,11 @@
         h3.textContent = "一、簡易行程安排表";
         body.appendChild(h3);
 
+        const hint = document.createElement("div");
+        hint.className = "table-scroll-hint";
+        hint.textContent = "← 左右滑動檢視完整行程表 →";
+        body.appendChild(hint);
+
         const wrap = document.createElement("div");
         wrap.className = "table-wrap";
         const table = document.createElement("table");
@@ -4124,7 +4322,15 @@
       clearTimeout(saveTimer);
       try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* 忽略 */ }
       state = makeDefaultState("日本");
-      const authOverlay = document.getElementById("authOverlay");
+      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sel = btn.getAttribute("data-jump");
+        const target = sel ? document.querySelector(sel) : null;
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
+
+    const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -4164,6 +4370,14 @@
 
     render();
     };
+
+    document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sel = btn.getAttribute("data-jump");
+        const target = sel ? document.querySelector(sel) : null;
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    });
 
     const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
