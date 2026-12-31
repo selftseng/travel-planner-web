@@ -1732,6 +1732,23 @@
       }
     }
 
+    .locked-section {
+      opacity: 0.42;
+      pointer-events: none;
+      user-select: none;
+      filter: grayscale(0.3);
+    }
+
+    .tw-mode-banner {
+      background: var(--brand-soft);
+      border: 1px solid rgba(30, 67, 53, 0.25);
+      color: var(--brand);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
@@ -1784,8 +1801,9 @@
       </div>
 
       <div id="countryChips" class="chip-row" role="group" aria-label="選擇國家"></div>
+      <div id="twModeNotice" class="tw-mode-banner hidden">台灣模式：僅瀏覽熱門景點與餐飲推薦，可點擊下方城市切換縣市，其餘行程輸入已鎖定。</div>
 
-      <div class="form-grid">
+      <div id="sidebarTripInputs" class="form-grid">
         <div class="field" style="grid-column: 1 / -1;">
           <div class="days-header-row">
             <label for="totalDaysRange">
@@ -1832,50 +1850,52 @@
         <div id="quickCityChips" class="chip-row"></div>
       </div>
 
-      <div id="balanceCard" class="balance-card"></div>
-      <div id="routeNoticesBox" class="warning-stack"></div>
+      <div id="sidebarRouteLockWrap" style="display: flex; flex-direction: column; gap: 12px;">
+        <div id="balanceCard" class="balance-card"></div>
+        <div id="routeNoticesBox" class="warning-stack"></div>
 
-      <div id="stopList" class="stop-list"></div>
+        <div id="stopList" class="stop-list"></div>
 
-      <div class="sidebar-btn-row">
-        <button id="btnAddStop" class="nav-btn btn-sm" type="button">＋ 新增城市站點</button>
-        <button id="btnApplyCountryPreset" class="nav-btn btn-sm" type="button">套用該國經典多城</button>
-      </div>
-
-      <div class="form-section-label">
-        <span>3. 個人必去與手排釘選</span>
-        <span id="candidateCountBadge" class="muted">0 項</span>
-      </div>
-
-      <div class="form-grid">
-        <div class="field">
-          <label for="customCitySelect">所屬城市</label>
-          <select id="customCitySelect"></select>
+        <div class="sidebar-btn-row">
+          <button id="btnAddStop" class="nav-btn btn-sm" type="button">＋ 新增城市站點</button>
+          <button id="btnApplyCountryPreset" class="nav-btn btn-sm" type="button">套用該國經典多城</button>
         </div>
-        <div class="field">
-          <label for="customName">景點或美食名稱</label>
-          <input id="customName" placeholder="手動輸入" />
+
+        <div class="form-section-label">
+          <span>3. 個人必去與手排釘選</span>
+          <span id="candidateCountBadge" class="muted">0 項</span>
         </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="customCitySelect">所屬城市</label>
+            <select id="customCitySelect"></select>
+          </div>
+          <div class="field">
+            <label for="customName">景點或美食名稱</label>
+            <input id="customName" placeholder="手動輸入" />
+          </div>
+        </div>
+
+        <div class="custom-add-row">
+          <select id="customCategory" aria-label="分類">
+            <option value="attraction">景點</option>
+            <option value="food">美食</option>
+            <option value="cafe">咖啡廳</option>
+            <option value="shopping">購物</option>
+          </select>
+          <input id="customHours" type="number" step="0.5" min="0.5" max="12" value="1.5" aria-label="預估小時" title="預估停留小時" />
+          <label class="lock-label">
+            <input id="customIndoor" type="checkbox" checked />
+            <span>雨備</span>
+          </label>
+        </div>
+
+        <button id="btnAddCustom" class="btn-soft" type="button" style="width: 100%;">＋ 加入必去清單</button>
+
+        <div id="warningsBox" class="warning-stack"></div>
+        <div id="candidateList" class="candidate-list"></div>
       </div>
-
-      <div class="custom-add-row">
-        <select id="customCategory" aria-label="分類">
-          <option value="attraction">景點</option>
-          <option value="food">美食</option>
-          <option value="cafe">咖啡廳</option>
-          <option value="shopping">購物</option>
-        </select>
-        <input id="customHours" type="number" step="0.5" min="0.5" max="12" value="1.5" aria-label="預估小時" title="預估停留小時" />
-        <label class="lock-label">
-          <input id="customIndoor" type="checkbox" checked />
-          <span>雨備</span>
-        </label>
-      </div>
-
-      <button id="btnAddCustom" class="btn-soft" type="button" style="width: 100%;">＋ 加入必去清單</button>
-
-      <div id="warningsBox" class="warning-stack"></div>
-      <div id="candidateList" class="candidate-list"></div>
     </aside>
 
     <!-- 右側：雜誌編輯風預覽與建議舞台 -->
@@ -2432,9 +2452,32 @@
           "台北": [
             { id: "tw_tpe_1", name: "大稻埕老街與迪化街茶屋", local_name: "大稻埕迪化街", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "大同區", sourceTag: "Threads 熱議", desc: "巴洛克老屋改建的茶館與南北貨選物散步。" },
             { id: "tw_tpe_2", name: "永康街牛肉麵與芒果冰", local_name: "永康商圈", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "大安區", sourceTag: "WalkerLand", desc: "經典台灣美食聚落，步行動線友善。" },
+            { id: "tw_tpe_3", name: "阜杭豆漿／華山文創園區", local_name: "華山1914文化創意產業園區", category: "attraction", est_hours: 2.5, indoor: true, slots: ["morning"], area: "中正區", sourceTag: "PTT 台北板", desc: "厚餅油條配展覽市集，老酒廠空間超好逛。" },
+            { id: "tw_tpe_4", name: "赤峰街獨立咖啡與古著選物", local_name: "中山赤峰街", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "中山區", sourceTag: "Threads 熱門", desc: "台北人氣最高的老屋巷弄咖啡、肉桂捲與文青小店聚落。" },
+            { id: "tw_tpe_5", name: "寧夏夜市／饒河街胡椒餅", local_name: "寧夏觀光夜市", category: "food", est_hours: 1.5, indoor: false, slots: ["dinner", "night"], area: "大同／松山", sourceTag: "Google 好評", desc: "米其林必比登小吃雲集的經典台灣夜市。" },
+          ],
+          "台中": [
+            { id: "tw_txg_1", name: "審計新村文創市集與咖啡", local_name: "審計新村", category: "cafe", est_hours: 2.0, indoor: false, slots: ["afternoon"], area: "西區", sourceTag: "Threads 熱議", desc: "老宿舍改造的特色甜點、手沖咖啡與週末手作市集。" },
+            { id: "tw_txg_2", name: "第二市場魯肉飯與老賴紅茶", local_name: "台中第二市場", category: "food", est_hours: 1.5, indoor: true, slots: ["morning", "lunch"], area: "中區", sourceTag: "PTT 台中板", desc: "百年歷史市場必吃山河魯肉飯、菜頭粿與古早味紅茶。" },
+            { id: "tw_txg_3", name: "臺中國家歌劇院與勤美綠園道", local_name: "臺中國家歌劇院", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "西屯／西區", sourceTag: "WalkerLand", desc: "伊東豊雄曲牆建築地標與草悟道散步動線。" },
+            { id: "tw_txg_4", name: "屋馬／茶六燒肉與逢甲夜市", local_name: "逢甲觀光夜市", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "西屯區", sourceTag: "Dcard 熱門", desc: "台中代表性人氣燒肉與創意夜市小吃。" },
           ],
           "台南": [
-            { id: "tw_tnn_1", name: "國華街牛肉湯與小吃巡禮", local_name: "國華街永樂市場", category: "food", est_hours: 2.0, indoor: false, slots: ["morning", "lunch"], area: "中西區", sourceTag: "PTT 台南板", desc: "溫體牛肉湯、碗粿與浮水魚羹一次滿足。" },
+            { id: "tw_tnn_1", name: "國華街牛肉湯與永樂市場小吃", local_name: "國華街永樂市場", category: "food", est_hours: 2.0, indoor: false, slots: ["morning", "lunch"], area: "中西區", sourceTag: "PTT 台南板", desc: "溫體牛肉湯、碗粿、春捲與浮水魚羹一次滿足。" },
+            { id: "tw_tnn_2", name: "台南美術館二館與孔廟商圈", local_name: "臺南市美術館2館", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "中西區", sourceTag: "Threads 熱門", desc: "純白碎形屋頂建築與府中街老樹散策，絕佳雨備。" },
+            { id: "tw_tnn_3", name: "神農街老屋咖啡與林百貨", local_name: "神農街・林百貨", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon", "night"], area: "中西區", sourceTag: "WalkerLand", desc: "百年五條港老街光影與復古百貨選物。" },
+            { id: "tw_tnn_4", name: "花園夜市／武聖夜市在地宵夜", local_name: "台南花園夜市", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "北區", sourceTag: "食尚玩家", desc: "南台灣必逛超人氣夜市，二師兄滷味、地瓜球必吃。" },
+          ],
+          "高雄": [
+            { id: "tw_khh_1", name: "駁二藝術特區與大港橋夕陽", local_name: "駁二藝術特區", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "鹽埕區", sourceTag: "Threads 熱議", desc: "港濱倉庫群展覽、特色咖啡與旋轉跨港景觀橋。" },
+            { id: "tw_khh_2", name: "鹽埕老字號鴨肉珍與奶茶街", local_name: "鹽埕埔美食街", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "鹽埕區", sourceTag: "PTT 高雄板", desc: "港都古早味鴨肉飯、米糕與樺達／雙妃奶茶巡禮。" },
+            { id: "tw_khh_3", name: "瑞豐夜市天使雞排與特色小吃", local_name: "瑞豐夜市", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "鼓山區", sourceTag: "Dcard 熱門", desc: "高雄在地人最愛逛的熱鬧夜市，小吃密度超高。" },
+            { id: "tw_khh_4", name: "衛武營國家藝術文化中心", local_name: "衛武營", category: "attraction", est_hours: 2.0, indoor: true, slots: ["morning", "afternoon"], area: "鳳山區", sourceTag: "WalkerLand", desc: "全球最大單一屋頂劇院，建築流線感與公園綠意迷人。" },
+          ],
+          "花蓮": [
+            { id: "tw_hun_1", name: "七星潭海灣與海景咖啡", local_name: "七星潭風景區", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning", "afternoon"], area: "新城鄉", sourceTag: "Threads 熱門", desc: "月牙灣礫石海灘聽浪看山，配一杯太平洋海景手沖。" },
+            { id: "tw_hun_2", name: "公正包子、炸彈蔥油餅與液香扁食", local_name: "花蓮市區美食", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "花蓮市", sourceTag: "食尚玩家", desc: "花蓮必吃在地排隊小吃一次收集。" },
+            { id: "tw_hun_3", name: "東大門夜市原住民一條街", local_name: "花蓮東大門夜市", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "花蓮市", sourceTag: "Google 好評", desc: "寬敞好逛的濱海夜市，必吃烤肉串、小米甜甜圈與林記燒番麥。" },
           ],
         },
       },
@@ -3275,8 +3318,32 @@
       }
     }
 
+    function isTaiwanBrowseOnly() {
+      return state.country === "台灣";
+    }
+
+    function applyTaiwanModeVisibility() {
+      const isTw = isTaiwanBrowseOnly();
+      document.getElementById("twModeNotice").classList.toggle("hidden", !isTw);
+      document.getElementById("sidebarTripInputs").classList.toggle("locked-section", isTw);
+      document.getElementById("sidebarRouteLockWrap").classList.toggle("locked-section", isTw);
+      document.getElementById("btnAutoAllocate").disabled = isTw;
+      document.getElementById("editionsSection").classList.toggle("hidden", isTw);
+      if (isTw) {
+        document.getElementById("emptyPreviewCard").classList.add("hidden");
+        document.getElementById("routeMapCard").classList.add("hidden");
+        document.getElementById("narrativeCard").classList.add("hidden");
+        document.getElementById("luggageCard").classList.add("hidden");
+        document.getElementById("conflictsCard").classList.add("hidden");
+        document.getElementById("staleBanner").classList.add("hidden");
+      }
+      const thirdJump = document.querySelector('.mobile-jump-btn[data-jump="#editionsSection"]');
+      if (thirdJump) thirdJump.classList.toggle("hidden", isTw);
+    }
+
     function renderSidebar() {
       const cfg = getCountryConfig(state.country);
+      const isTw = isTaiwanBrowseOnly();
       document.getElementById("countryLocaleBadge").textContent = cfg.locale;
 
       // 1. 國家選擇膠囊
@@ -3307,7 +3374,7 @@
       if (document.activeElement !== totalInput) totalInput.value = String(Math.round(state.totalDays));
       document.getElementById("transportModeSelect").value = state.transportMode || "TRANSIT";
 
-      // 2. 該國熱門城市快捷加入
+      // 2. 該國熱門城市快捷加入（台灣模式為單純切換縣市瀏覽推薦）
       const quickCityChips = document.getElementById("quickCityChips");
       quickCityChips.replaceChildren();
       const existingCities = new Set(state.stops.map((s) => s.city));
@@ -3316,9 +3383,16 @@
         btn.type = "button";
         const already = existingCities.has(city);
         btn.className = `chip ${already ? "active" : ""}`;
-        btn.textContent = already ? `✓ ${city}` : `＋ ${city}`;
+        btn.textContent = isTw ? city : (already ? `✓ ${city}` : `＋ ${city}`);
         btn.onclick = () => {
-          if (!already) addCityToRoute(city);
+          if (isTw) {
+            setState({
+              stops: [{ stop_id: "s1", city, role: "entry", days: state.totalDays, locked: false, order: 0 }],
+              activeCity: city,
+            });
+          } else if (!already) {
+            addCityToRoute(city);
+          }
         };
         quickCityChips.appendChild(btn);
       }
@@ -3710,15 +3784,25 @@
         area.className = "muted";
         area.textContent = pick.area ? `區域：${pick.area}` : "";
 
-        const isAdded = addedIds.has(pick.id);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = isAdded ? "btn-ghost" : "btn-soft";
-        btn.textContent = isAdded ? "✓ 已加入必去" : "＋ 加入行程";
-        btn.disabled = isAdded;
-        btn.onclick = () => addPickToCandidates(city, pick);
-
-        footer.append(area, btn);
+        const isTw = isTaiwanBrowseOnly();
+        if (isTw) {
+          const mapLink = document.createElement("a");
+          mapLink.className = "place-link";
+          mapLink.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${pick.local_name || pick.name} ${city}`)}`;
+          mapLink.target = "_blank";
+          mapLink.rel = "noopener noreferrer";
+          mapLink.textContent = "Google Maps 查看 ↗";
+          footer.append(area, mapLink);
+        } else {
+          const isAdded = addedIds.has(pick.id);
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = isAdded ? "btn-ghost" : "btn-soft";
+          btn.textContent = isAdded ? "✓ 已加入必去" : "＋ 加入行程";
+          btn.disabled = isAdded;
+          btn.onclick = () => addPickToCandidates(city, pick);
+          footer.append(area, btn);
+        }
         card.append(top, footer);
         grid.appendChild(card);
       }
@@ -4439,6 +4523,7 @@
       renderRouteMapCard();
       renderNarrativeCard();
       renderPlanDetails();
+      applyTaiwanModeVisibility();
     }
 
     /* ================= 主題切換與事件綁定 ================= */
