@@ -17,13 +17,24 @@ from studio_gemini_v11 import (
     DEFAULT_GEMINI_MODEL,
     FALLBACK_GEMINI_MODELS,
     LOCAL_SEARCH_PROFILES,
-    _extract_json_object,
     _google_maps_url,
     _is_grounding_enabled,
     _safe_url,
 )
 
 logger = logging.getLogger("route-studio-discover")
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        lines = [ln for ln in text.splitlines() if not ln.strip().startswith("```")]
+        text = "\n".join(lines).strip()
+    try:
+        parsed = json.loads(text)
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
 
 CACHE_TTL_SEC = 6 * 3600  # 6 小時記憶體快取，避免重複切換視角消耗額度
 MAX_DISPLAY_PICKS = 12
