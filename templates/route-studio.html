@@ -1730,7 +1730,7 @@
             <div class="section-kicker">ONE-CLICK ITINERARY</div>
             <h3 id="oneClickHeading" class="editorial-h3" style="margin: 2px 0 4px;">已選定版本，隨時一鍵安排行程規劃</h3>
             <p id="oneClickDesc" class="muted" style="margin: 0;">
-              按下右側按鈕後，將依您選擇的城市天數與預算節奏，於下方產生每日行程、跨城交通、以及銜接機票進出點與各城住宿晚數建議。
+              按下右側按鈕後，AI 將依您選擇的城市天數、必去清單與預算節奏，完整規劃每一天的景點、美食、交通動線與注意點。
             </p>
           </div>
           <button id="btnOneClickPlan" class="btn-primary one-click-plan-btn" type="button">一鍵安排行程規劃</button>
@@ -1770,41 +1770,6 @@
             <span id="conflictBadge" class="status-pill stale"></span>
           </div>
           <div id="conflictsList" class="warning-stack"></div>
-        </section>
-
-        <!-- 區塊 F：每日行程時間軸 -->
-        <section id="itineraryCard" class="editorial-card hidden" aria-label="每日行程與美食交通明細">
-          <div class="card-meta-bar">
-            <div>
-              <div class="section-kicker">DAY-BY-DAY ITINERARY</div>
-              <h2 id="activeTierHeading" class="editorial-h2">每日行程明細</h2>
-            </div>
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <span id="activeTierSub" class="muted"></span>
-              <button id="btnFillPicksAndReplan" class="btn-soft btn-sm hidden" type="button">＋ 帶入本路線精選景點美食</button>
-            </div>
-          </div>
-          <div id="dayList" class="day-list"></div>
-
-          <details class="raw-json">
-            <summary>檢視後端 API 原始回傳 JSON（除錯用）</summary>
-            <pre id="resultJson" class="json-pre"></pre>
-          </details>
-        </section>
-
-        <!-- 區塊 G：銜接機票進出點與各城住宿晚數建議（隨行程結果一同產出） -->
-        <section id="handoffCard" class="editorial-card hidden" aria-label="銜接機票與住宿規劃">
-          <div class="card-meta-bar">
-            <div>
-              <div class="section-kicker">FLIGHTS & STAYS BRIDGE</div>
-              <h2 class="editorial-h2">銜接機票進出點與各城住宿晚數建議</h2>
-            </div>
-            <button id="btnCopyBridgePrompt" class="btn-accent" type="button">複製給 Travel Planner 比價</button>
-          </div>
-          <p class="muted" style="margin: 0 0 12px;">
-            依據您目前的城市順序、停留天數與所選預算版本，自動反推最順路的機票進出機場與各城市住宿晚數分配，可直接銜接回 Travel Planner 比價機票與住宿。
-          </p>
-          <div id="handoffBox" class="handoff-box"></div>
         </section>
       </div>
     </main>
@@ -2936,6 +2901,8 @@
       for (const s of state.stops) {
         for (const p of cfg.picks[s.city] || []) {
           hints.push({
+            city: s.city,
+            category: p.category || "attraction",
             name: p.name,
             local_name: p.local_name || "",
             address: p.address || "",
@@ -3687,8 +3654,6 @@
       const emptyCard = document.getElementById("emptyPreviewCard");
       const luggageCard = document.getElementById("luggageCard");
       const conflictsCard = document.getElementById("conflictsCard");
-      const itineraryCard = document.getElementById("itineraryCard");
-      const handoffCard = document.getElementById("handoffCard");
 
       staleBanner.classList.toggle("hidden", !(state.planIsStale && state.lastPlanResponse));
 
@@ -3716,17 +3681,10 @@
         emptyCard.classList.remove("hidden");
         luggageCard.classList.add("hidden");
         conflictsCard.classList.add("hidden");
-        itineraryCard.classList.add("hidden");
-        handoffCard.classList.add("hidden");
         return;
       }
 
       emptyCard.classList.add("hidden");
-      itineraryCard.classList.remove("hidden");
-      handoffCard.classList.remove("hidden");
-
-      const btnFill = document.getElementById("btnFillPicksAndReplan");
-      btnFill.classList.toggle("hidden", (state.candidates || []).length > 0);
 
       const cfg = getCountryConfig(state.country);
       const selectedPlan = data.plans[state.activeTier] || data.plans.standard;
@@ -3796,118 +3754,6 @@
       } else {
         conflictsCard.classList.add("hidden");
       }
-
-      // 每日行程明細
-      document.getElementById("activeTierHeading").textContent = `${selectedPlan?.label || "每日行程"}・景點與美食時間軸`;
-      document.getElementById("activeTierSub").textContent = `${state.country}・共 ${(selectedPlan?.days || []).length} 天`;
-
-      const dayList = document.getElementById("dayList");
-      dayList.replaceChildren();
-      for (const dayPlan of selectedPlan?.days || []) {
-        const card = document.createElement("article");
-        card.className = "day-card";
-
-        const header = document.createElement("div");
-        header.className = "day-header";
-
-        const left = document.createElement("div");
-        left.className = "day-title-wrap";
-
-        const badge = document.createElement("span");
-        badge.className = "day-badge";
-        badge.textContent = `Day ${dayPlan.day}`;
-
-        const city = document.createElement("span");
-        city.className = "day-city";
-        city.textContent = dayPlan.city;
-
-        const dateEl = document.createElement("span");
-        dateEl.className = "muted";
-        dateEl.textContent = `${dayPlan.date}（${WEEKDAY_LABELS[dayPlan.weekday] || ""}）`;
-
-        left.append(badge, city, dateEl);
-        header.appendChild(left);
-
-        const body = document.createElement("div");
-        body.className = "day-body";
-
-        let hasAny = false;
-        const slots = dayPlan.slots || {};
-        for (const sk of SLOT_ORDER) {
-          const acts = Array.isArray(slots[sk]) ? slots[sk] : [];
-          if (acts.length === 0) continue;
-          hasAny = true;
-
-          const row = document.createElement("div");
-          row.className = "slot-row";
-
-          const lbl = document.createElement("div");
-          lbl.className = "slot-label";
-          lbl.textContent = SLOT_LABELS[sk] || sk;
-
-          const wrap = document.createElement("div");
-          wrap.className = "slot-items";
-
-          for (const act of acts) {
-            const actCard = document.createElement("div");
-            const isFood = act.category === "food" || act.category === "cafe";
-            actCard.className = `act-card ${isFood ? "is-food" : ""}`;
-
-            const top = document.createElement("div");
-            top.className = "act-top";
-
-            const name = document.createElement("span");
-            name.className = "act-name";
-            name.textContent = act.name;
-
-            const tag = document.createElement("span");
-            tag.className = `mini-tag ${isFood ? "food" : ""}`;
-            tag.textContent = `${CATEGORY_LABELS[act.category] || act.category}・${act.duration_hours} 小時`;
-
-            top.append(name, tag);
-            actCard.appendChild(top);
-
-            if (act.transit_to_next) {
-              const sub1 = document.createElement("div");
-              sub1.className = "act-sub";
-              sub1.textContent = `市區交通銜接：${act.transit_to_next}`;
-              actCard.appendChild(sub1);
-            }
-            if (act.why_picked) {
-              const sub2 = document.createElement("div");
-              sub2.className = "act-sub";
-              sub2.textContent = act.why_picked;
-              actCard.appendChild(sub2);
-            }
-
-            wrap.appendChild(actCard);
-          }
-
-          row.append(lbl, wrap);
-          body.appendChild(row);
-        }
-
-        if (!hasAny) {
-          const emptyDay = document.createElement("div");
-          emptyDay.className = "muted";
-          emptyDay.style.textAlign = "center";
-          emptyDay.style.padding = "10px 0";
-          emptyDay.textContent = "此日為自由探索時段，可從上方「精選景點與美食建議」加入此城市的必去清單。";
-          body.appendChild(emptyDay);
-        }
-
-        if (Array.isArray(dayPlan.rain_fallback_ids) && dayPlan.rain_fallback_ids.length > 0) {
-          const rain = document.createElement("div");
-          rain.className = "rain-note";
-          rain.textContent = `當日雨天備案：${dayPlan.rain_fallback_ids.map(getPlaceNameById).join("、")}`;
-          body.appendChild(rain);
-        }
-
-        card.append(header, body);
-        dayList.appendChild(card);
-      }
-
-      document.getElementById("resultJson").textContent = JSON.stringify(data, null, 2);
     }
 
     function renderHandoffBridge() {
@@ -3994,15 +3840,14 @@
       const nar = state.lastNarrative;
       if (!nar) return;
 
-      const isLive = nar.source === "gemini_live";
-      badge.textContent = isLive
-        ? `Gemini 即時生成（${nar.model || "flash-lite"}）`
-        : `本機快速範本（設定 GEMINI_API_KEY 即啟用 ${nar.model || "flash-lite"}）`;
-      badge.className = `status-pill ${isLive ? "fresh" : ""}`;
+      const tierInfo = TIER_PROFILES_INFO[state.activeTier] || TIER_PROFILES_INFO.standard;
+      badge.textContent = `${tierInfo.fallbackLabel}・AI 行程規劃`;
+      badge.className = "status-pill fresh";
 
-      if (!isLive && nar.fallback_reason) {
+      // 僅在需要登入或觸發限流時顯示引導提示，不顯示任何工程師用的範本／環境變數提示
+      if ((nar.model === "auth_required" || nar.model === "rate_limited") && nar.fallback_reason) {
         const note = document.createElement("div");
-        note.className = "warning-chip info";
+        note.className = "warning-chip";
         note.textContent = nar.fallback_reason;
         body.appendChild(note);
       }
@@ -4189,7 +4034,6 @@
       renderTierSection();
       renderNarrativeCard();
       renderPlanDetails();
-      renderHandoffBridge();
     }
 
     /* ================= 主題切換與事件綁定 ================= */
@@ -4221,7 +4065,6 @@
     document.getElementById("btnPlan").onclick = oneClickPlan;
     document.getElementById("btnBannerReplan").onclick = runPlan;
     document.getElementById("btnOneClickPlan").onclick = oneClickPlan;
-    document.getElementById("btnFillPicksAndReplan").onclick = fillCurrentRoutePicksAndReplan;
     document.getElementById("btnApplyCountryPreset").onclick = () => applyCountryPreset(false);
     document.getElementById("btnAutoAllocate").onclick = autoAllocateDays;
 
@@ -4303,20 +4146,6 @@
         document.getElementById("btnAddCustom").click();
       }
     });
-
-    document.getElementById("btnCopyBridgePrompt").onclick = async () => {
-      const text = buildTravelPlannerBridgePrompt();
-      const btn = document.getElementById("btnCopyBridgePrompt");
-      try {
-        await navigator.clipboard.writeText(text);
-        btn.textContent = "已複製比價摘要 ✓";
-        setTimeout(() => { btn.textContent = "複製給 Travel Planner 比價"; }, 2200);
-      } catch {
-        setState({
-          routeNotices: [{ severity: "info", text: "瀏覽器限制自動複製，請確認網站權限後再試。" }],
-        });
-      }
-    };
 
     document.getElementById("btnResetDraft").onclick = () => {
       clearTimeout(saveTimer);

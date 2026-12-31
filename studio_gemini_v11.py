@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -8,7 +9,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+logger = logging.getLogger("route-studio-gemini")
+
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash")
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
 
 
@@ -161,10 +165,15 @@ def _build_fallback_narrative(payload: dict[str, Any], model: str, reason: str) 
             cand_by_id[str(c["place_id"])] = c
 
     place_hints: dict[str, dict[str, Any]] = {}
+    hints_by_city: dict[str, list[dict[str, Any]]] = {}
     for h in payload.get("place_hints") or []:
         if isinstance(h, dict) and h.get("name"):
             place_hints[str(h["name"])] = h
+            h_city = str(h.get("city") or "")
+            if h_city:
+                hints_by_city.setdefault(h_city, []).append(h)
 
+    used_hint_names: set[str] = set()
     summary_table: list[dict[str, str]] = []
     daily_guides: list[dict[str, Any]] = []
 
@@ -175,43 +184,22 @@ def _build_fallback_narrative(payload: dict[str, Any], model: str, reason: str) 
         city = str(d.get("city") or "")
         slots = d.get("slots") or {}
 
-        def _slot_text(keys: list[str]) -> str:
-            names = []
-            for k in keys:
-                for item in slots.get(k) or []:
-                    if isinstance(item, dict) and item.get("name"):
-                        names.append(str(item["name"]))
-            return "、".join(names) if names else "自由散策"
-
-        seg = luggage_by_day.get(day_num)
-        transit_focus = (
-            f"跨城移動：{seg.get('from_city')} → {seg.get('to_city')}（預留 {seg.get('luggage_buffer_hours', 0.5)}h 行李緩衝）"
-            if seg
-            else f"{city}市區移動（{tier_info['label']}）"
-        )
-
-        summary_table.append({
-            "day": f"Day {day_num}",
-            "date": f"{date_str}（{wk}）" if wk else date_str,
-            "city": city,
-            "morning": _slot_text(["morning"]),
-            "lunch": _slot_text(["lunch"]),
-            "afternoon": _slot_text(["afternoon"]),
-            "dinner_night": _slot_text(["dinner", "night"]),
-            "transport_focus": transit_focus,
-        })
-
         places_out: list[dict[str, str]] = []
         seen_ids: set[str] = set()
+        slot_names: dict[str, list[str]] = {k: [] for k in ("morning", "lunch", "afternoon", "dinner", "night")}
+
         for sk in ("morning", "lunch", "afternoon", "dinner", "night"):
             for item in slots.get(sk) or []:
                 if not isinstance(item, dict):
                     continue
                 pid = str(item.get("place_id") or "")
+                name = str(item.get("name") or "")
+                if name:
+                    slot_names[sk].append(name)
+                    used_hint_names.add(name)
                 if pid in seen_ids:
                     continue
                 seen_ids.add(pid)
-                name = str(item.get("name") or "")
                 cand = cand_by_id.get(pid, {})
                 hint = place_hints.get(name, {})
                 local_name = str(cand.get("local_name") or hint.get("local_name") or "")
@@ -228,14 +216,67 @@ def _build_fallback_narrative(payload: dict[str, Any], model: str, reason: str) 
                     "note": str(item.get("why_picked") or ""),
                 })
 
+        # 若該日排入項目少於 3 個（例如 Day 2 之後），自動從同城推薦庫補齊景點與美食，確保每天皆有完整安排
+        city_pool = [h for h in hints_by_city.get(city, []) if str(h.get("name") or "") not in used_hint_names]
+        for h in city_pool:
+            if len(places_out) >= 3:
+                break
+            h_name = str(h.get("name") or "")
+            h_cat = str(h.get("category") or "attraction")
+            h_local = str(h.get("local_name") or "")
+            used_hint_names.add(h_name)
+            target_slot = "lunch" if h_cat == "food" and not slot_names["lunch"] else (
+                "afternoon" if h_cat in ("cafe", "shopping") and not slot_names["afternoon"] else (
+                    "morning" if not slot_names["morning"] else (
+                        "afternoon" if not slot_names["afternoon"] else "dinner"
+                    )
+                )
+            )
+            slot_names[target_slot].append(h_name)
+            places_out.append({
+                "name": h_name,
+                "local_name": h_local,
+                "category": h_cat,
+                "address": str(h.get("address") or f"{city}市區（詳見 Google Maps）"),
+                "phone": str(h.get("phone") or "請透過下方連結確認最新聯絡電話"),
+                "map_url": _safe_url(h.get("map_url"), _google_maps_url(city, h_name, h_local or None)),
+                "info_url": _safe_url(h.get("info_url"), _google_info_url(country, city, h_name, h_local or None)),
+                "note": f"依{tier_info['label']}動線補齊推薦",
+            })
+
+        def _fmt_slot(keys: list[str], fallback_txt: str) -> str:
+            joined = "、".join(n for k in keys for n in slot_names.get(k, []))
+            return joined if joined else fallback_txt
+
+        seg = luggage_by_day.get(day_num)
+        transit_focus = (
+            f"跨城移動：{seg.get('from_city')} → {seg.get('to_city')}（預留 {seg.get('luggage_buffer_hours', 0.5)}h 行李緩衝）"
+            if seg
+            else f"{city}市區移動（{tier_info['label']}）"
+        )
+
+        summary_table.append({
+            "day": f"Day {day_num}",
+            "date": f"{date_str}（{wk}）" if wk else date_str,
+            "city": city,
+            "morning": _fmt_slot(["morning"], f"{city}經典街區散策"),
+            "lunch": _fmt_slot(["lunch"], f"{city}在地人氣午餐"),
+            "afternoon": _fmt_slot(["afternoon"], f"{city}特色商圈／咖啡午茶"),
+            "dinner_night": _fmt_slot(["dinner", "night"], f"{city}口碑晚餐與夜景"),
+            "transport_focus": transit_focus,
+        })
+
         if places_out:
             place_names = " → ".join(p["name"] for p in places_out)
             narrative = (
-                f"第 {day_num} 天以「{city}」為主軸，建議動線順序為：{place_names}。"
-                f"整體依「{tier_info['label']}」節奏安排，{tier_info['dining']}"
+                f"第 {day_num} 天以「{city}」為主軸，建議順遊動線為：{place_names}。"
+                f"整體依「{tier_info['label']}」節奏配置，{tier_info['dining']}"
             )
         else:
-            narrative = f"第 {day_num} 天於「{city}」保留為彈性散策日，可依當日體力與天氣自由搭配周邊商圈或咖啡廳。"
+            narrative = (
+                f"第 {day_num} 天於「{city}」建議上午安排經典地標散策、中午品嚐在地人氣料理、"
+                f"下午逛特色商圈或咖啡廳歇腳，晚間安排口碑餐廳與夜景散步。"
+            )
 
         if seg:
             transit_guide = (
@@ -324,11 +365,16 @@ def _build_gemini_prompt(payload: dict[str, Any]) -> str:
     )
 
     return (
-        "你是一位專業的繁體中文（台灣用語）旅遊動線顧問。請根據下方 JSON 行程骨架，"
-        "產出「1. 簡易行程安排表」與「2. 每日詳細文字行程、交通指南、注意點，以及景點與美食的相關連結、地址與電話」。\n"
+        "你是一位專業的繁體中文（台灣用語）旅遊動線顧問。請根據下方使用者的國家、多城市天數分配、預算版本、交通方式與已選必去清單，"
+        "完整規劃整趟旅程「從 Day 1 到最後一天」的流暢行程，產出：\n"
+        "1. 簡易行程安排表（summary_table）\n"
+        "2. 每日詳細文字行程、詳細交通方式與轉乘動線、當日注意點，以及當日景點與美食的聯絡地址、電話與連結（daily_guides）\n"
         "重要規則：\n"
-        "- 全程使用繁體中文（台灣常用術語），保留景點與餐廳的當地原文名稱（local_name）。\n"
-        "- 僅輸出合法 JSON，不得包含 Markdown 圍欄或額外說明。\n"
+        "- **每一天都必須有完整充實的安排（早上、午餐、下午、晚餐與夜間皆不可留白或只寫自由探索）**！\n"
+        "- 使用者已選的必去項目（candidates）請優先安排到地理位置最順路的天數與時段；其餘空缺的天數與時段（特別是 Day 2 之後），請你主動依該城市動線、預算版本（小資／標準／豪華）、推薦來源偏好與視角，補齊合適的在地景點、餐廳美食、咖啡廳與交通方式。\n"
+        "- 同日景點與餐廳請盡量安排在同一區或順路線，避免來回折返浪費交通時間。\n"
+        "- 每一天的 places 陣列至少列出 3～5 個當天重點景點與美食（保留原文店名 local_name）。\n"
+        "- 全程使用繁體中文（台灣常用術語），僅輸出合法 JSON，不得包含 Markdown 圍欄或額外說明。\n"
         f"{concise_rule}"
         "- 若不確定某店家的確切電話，請填寫「請於地圖連結查詢最新電話」，不可編造假電話。\n"
         "- map_url 請提供有效的 https://www.google.com/maps/search/?api=1&query=... 連結。\n"
@@ -373,58 +419,48 @@ def generate_studio_narrative(
     max_tokens = _get_max_output_tokens()
     grounding_on = _is_grounding_enabled()
 
-    # 1. 直接共用 Travel Planner 已初始化的 genai.Client（免重複建立連線）
+    # 1. 直接共用 Travel Planner 已初始化的 genai.Client（使用官方 types.GenerateContentConfig + 模型備援鏈）
     if genai_client is not None:
         try:
-            gen_config: dict[str, Any] = {
-                "temperature": 0.4,
-                "max_output_tokens": max_tokens,
-                "response_mime_type": "application/json",
-            }
+            from google.genai import types as genai_types
+        except Exception:
+            genai_types = None
+
+        candidate_models: list[str] = []
+        for m in (model, *FALLBACK_GEMINI_MODELS):
+            if m and m not in candidate_models:
+                candidate_models.append(m)
+
+        last_err_name = "UnknownError"
+        for try_model in candidate_models:
+            configs_to_try: list[tuple[bool, dict[str, Any]]] = []
             if grounding_on:
-                gen_config["tools"] = [{"google_search": {}}]
-            resp = genai_client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=gen_config,
-            )
-            parsed = _extract_json_object(getattr(resp, "text", "") or "")
-            if parsed and isinstance(parsed.get("daily_guides"), list):
-                clean = _sanitize_gemini_output(parsed, str(payload.get("country") or "日本"))
-                return {
-                    "source": "gemini_live",
-                    "model": model,
-                    "grounding_enabled": grounding_on,
-                    "fallback_reason": None,
-                    **clean,
-                }
-            return _build_fallback_narrative(payload, model, "Gemini 回傳格式不符預期，已自動切換為本機結構化範本。")
-        except Exception as exc:
-            # 若開啟 google_search 與 json mime 衝突，退回純 JSON 模式再試一次
-            if grounding_on:
+                configs_to_try.append((True, {"temperature": 0.4, "max_output_tokens": max_tokens, "response_mime_type": "application/json", "tools": [{"google_search": {}}]}))
+            configs_to_try.append((False, {"temperature": 0.4, "max_output_tokens": max_tokens, "response_mime_type": "application/json"}))
+
+            for use_grounding, cfg_dict in configs_to_try:
                 try:
-                    resp2 = genai_client.models.generate_content(
-                        model=model,
+                    cfg_obj = genai_types.GenerateContentConfig(**cfg_dict) if genai_types is not None else cfg_dict
+                    resp = genai_client.models.generate_content(
+                        model=try_model,
                         contents=prompt,
-                        config={
-                            "temperature": 0.4,
-                            "max_output_tokens": max_tokens,
-                            "response_mime_type": "application/json",
-                        },
+                        config=cfg_obj,
                     )
-                    parsed2 = _extract_json_object(getattr(resp2, "text", "") or "")
-                    if parsed2 and isinstance(parsed2.get("daily_guides"), list):
-                        clean2 = _sanitize_gemini_output(parsed2, str(payload.get("country") or "日本"))
+                    parsed = _extract_json_object(getattr(resp, "text", "") or "")
+                    if parsed and isinstance(parsed.get("daily_guides"), list) and len(parsed["daily_guides"]) > 0:
+                        clean = _sanitize_gemini_output(parsed, str(payload.get("country") or "日本"))
                         return {
                             "source": "gemini_live",
-                            "model": model,
-                            "grounding_enabled": False,
+                            "model": try_model,
+                            "grounding_enabled": use_grounding,
                             "fallback_reason": None,
-                            **clean2,
+                            **clean,
                         }
-                except Exception:
-                    pass
-            return _build_fallback_narrative(payload, model, f"共用 Gemini 連線暫時降級（{type(exc).__name__}），已切換為本機結構化範本。")
+                except Exception as exc:
+                    last_err_name = type(exc).__name__
+                    logger.warning("Gemini model=%s grounding=%s failed: %s", try_model, use_grounding, exc)
+                    continue
+        return _build_fallback_narrative(payload, model, f"fallback:{last_err_name}")
 
     # 2. 獨立沙盒模式備援：若未傳入 genai_client，嘗試讀取環境變數 GEMINI_API_KEY
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
