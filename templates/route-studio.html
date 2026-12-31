@@ -829,23 +829,48 @@
       border-left-color: var(--brand);
     }
 
-    /* 搜尋視角切換與 Locale Profile 提示列 */
+    /* 搜尋視角切換與 Locale Profile 提示列（按鈕固定在右側，左側文字自動折行 2~3 排） */
     .perspective-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      flex-wrap: wrap;
+      gap: 14px;
+      flex-wrap: nowrap;
       background: var(--surface-warm);
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
-      padding: 10px 12px;
+      padding: 10px 14px;
       margin-bottom: 10px;
       font-size: 12px;
     }
 
+    .perspective-info {
+      flex: 1 1 0;
+      min-width: 0;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .perspective-info strong {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .perspective-info .muted {
+      display: -webkit-box;
+      -webkit-line-clamp: 1;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
     .seg-toggle {
       display: inline-flex;
+      flex-shrink: 0;
+      white-space: nowrap;
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 999px;
@@ -1921,7 +1946,7 @@
             </div>
           </div>
           <div class="perspective-bar">
-            <div>
+            <div class="perspective-info">
               <strong id="profileSourceTitle" style="color: var(--brand);">在地搜尋視角</strong>
               <div id="profileSourceDetail" class="muted"></div>
             </div>
