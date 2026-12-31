@@ -250,7 +250,9 @@ def _prefetch_real_context(
             src, dst = cities[idx], cities[idx + 1]
             tasks.append(("transit", f"{src}->{dst}", lambda a=src, b=dst: transit_fn(f"{a}車站", f"{b}車站")))
     if callable(blog_fn) and cities:
-        tasks.append(("blog", cities[0], lambda c=cities[0]: blog_fn(f"{country} {c} 自由行 美食 景點 推薦", max_results=4)))
+        perspective = str(payload.get("search_perspective") or "local")
+        social_kw = "Threads PTT Dcard IG" if perspective == "tw_tourist" else "Threads 在地推薦 必吃"
+        tasks.append(("blog", cities[0], lambda c=cities[0], kw=social_kw: blog_fn(f"{country} {c} 自由行 美食 景點 {kw}", max_results=5)))
 
     if not tasks:
         return {}
@@ -466,7 +468,16 @@ def _build_user_prompt(payload: dict[str, Any], prefetched: dict[str, Any]) -> s
         "budget_tier": tier,
         "budget_label": tier_info["label"],
         "budget_style": f"交通：{tier_info['transit']} 餐飲：{tier_info['dining']}",
-        "perspective": "在地人社群視角（優先當地人愛店並保留原文店名）" if perspective == "local" else "台灣觀光客視角（側重中文友善與台灣口碑名店）",
+        "perspective": (
+            "在地人社群視角（優先當地人愛店與當地社群平台，並保留原文店名供 Places 定位）"
+            if perspective == "local"
+            else "台灣觀光客視角（優先參考 PTT、Dcard、Threads、台灣部落客與 IG 中文攻略之近期口碑名店，並附原文店名供 Places 定位）"
+        ),
+        "social_search_sources": (
+            "當地主流美食平台與社群（搭配 Google Search Grounding 與 Google Places 真實評分）"
+            if perspective == "local"
+            else "PTT、Dcard、Threads、IG、台灣旅遊部落格（搭配 Google Search Grounding 與 Google Places 真實評分）"
+        ),
         "stops": (payload.get("stops") or [])[:20],
         "luggage_segments": (plan_resp.get("luggage_segments") or [])[:20],
         "days": days_list,
