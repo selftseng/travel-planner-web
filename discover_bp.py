@@ -143,7 +143,7 @@ def _fetch_places_pool(
     with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
         fmap = {pool.submit(fn): (city, cat) for city, cat, fn in tasks}
         try:
-            for fut in as_completed(fmap, timeout=7.0):
+            for fut in as_completed(fmap, timeout=12.0):
                 city, default_cat = fmap[fut]
                 try:
                     res = fut.result()
@@ -152,12 +152,19 @@ def _fetch_places_pool(
                     for idx, p in enumerate(res.get("places") or []):
                         if not isinstance(p, dict):
                             continue
-                        name = str(p.get("name") or p.get("displayName") or "").strip()
+                        raw_display = p.get("displayName")
+                        if isinstance(raw_display, dict):
+                            name = str(raw_display.get("text") or "").strip()
+                        else:
+                            name = str(p.get("name") or raw_display or "").strip()
                         if not name:
                             continue
                         rating = p.get("rating")
                         reviews = p.get("userRatingCount") or p.get("user_ratings_total")
                         addr = str(p.get("address") or p.get("formattedAddress") or "").strip()
+                        loc = p.get("location") if isinstance(p.get("location"), dict) else {}
+                        lat = p.get("lat") if p.get("lat") is not None else loc.get("latitude")
+                        lng = p.get("lng") if p.get("lng") is not None else loc.get("longitude")
                         map_url = _safe_url(p.get("googleMapsUri") or p.get("google_maps_uri"), _google_maps_url(city, name))
                         cat = _infer_category(default_cat, name)
                         collected.append({
@@ -175,15 +182,15 @@ def _fetch_places_pool(
                             "sourceTag": f"Google ★{round(float(rating), 1)}" if isinstance(rating, (int, float)) and float(rating) > 0 else "Google Places",
                             "address": addr[:180],
                             "map_url": map_url,
-                            "lat": p.get("lat"),
-                            "lng": p.get("lng"),
-                            "desc": addr[:90] if addr else f"{city}高人氣{cat}推薦地點。",
+                            "lat": lat,
+                            "lng": lng,
+                            "desc": addr[:90] if addr else f"{city}高人氣推薦地點。",
                             "rank_score": _compute_rank_score(rating, reviews, hot_bonus=4.0),
                         })
                 except Exception:
                     continue
         except TimeoutError:
-            logger.info("Discover Places 預抓超過 7 秒，使用已取回地點繼續排名。")
+            logger.info("Discover Places 預抓超過 12 秒，使用已取回地點繼續排名。")
     return collected
 
 
@@ -307,18 +314,18 @@ def discover_ranked_places(
         if cached is not None:
             return {**cached, "cached": True}
 
-    # 並行執行 Places API 與 Gemini 視角推薦
+    # 並行執行 Places API（最多 14 秒）與 Gemini 視角推薦（最多 22 秒）
     places_items: list[dict[str, Any]] = []
     ai_items: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_places = pool.submit(_fetch_places_pool, cities, locale, perspective, place_fn)
         f_ai = pool.submit(_fetch_gemini_picks, country, cities, locale, perspective, genai_client, model_name)
         try:
-            places_items = f_places.result(timeout=9.0)
+            places_items = f_places.result(timeout=14.0)
         except Exception:
             places_items = []
         try:
-            ai_items = f_ai.result(timeout=14.0)
+            ai_items = f_ai.result(timeout=22.0)
         except Exception:
             ai_items = []
 
