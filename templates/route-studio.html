@@ -1337,6 +1337,14 @@
       color: var(--ink);
     }
 
+    .summary-table.is-itinerary-table th:nth-child(1),
+    .summary-table.is-itinerary-table td:nth-child(1),
+    .summary-table.is-itinerary-table th:nth-child(2),
+    .summary-table.is-itinerary-table td:nth-child(2) {
+      white-space: nowrap;
+      word-break: keep-all;
+    }
+
     .summary-table tbody tr:last-child td {
       border-bottom: none;
     }
@@ -4209,6 +4217,9 @@
 
           const parseRow = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
           const headers = parseRow(trimmed);
+          if (headers[0] && headers[0].includes("天數")) {
+            table.classList.add("is-itinerary-table");
+          }
           const thead = document.createElement("thead");
           const hr = document.createElement("tr");
           for (const h of headers) {
