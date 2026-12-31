@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
   <title>Route Studio｜精品旅遊動線與多城市行程規劃</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js" crossorigin="anonymous"></script>
   <style>
     /* 對齊 Travel Planner（Voyage AI）精品旅遊雜誌編輯風設計代幣 */
     :root {
@@ -1721,6 +1722,137 @@
       }
     }
 
+    /* PDF 預覽與匯出彈窗（對齊原版 Travel Planner A4 排版） */
+    .pdf-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(17, 23, 20, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .pdf-overlay.open {
+      display: flex;
+    }
+
+    .pdf-toolbar {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+
+    .pdf-sheet {
+      width: 100%;
+      max-width: 780px;
+      background: #ffffff;
+      color: #1D2A23;
+      border-radius: 12px;
+      padding: 28px 32px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+    }
+
+    .pdf-sheet-head {
+      border-bottom: 2px solid #1E4335;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+
+    .pdf-sheet-kicker {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #A67C37;
+    }
+
+    .pdf-sheet h1 {
+      margin: 4px 0 6px;
+      font-family: "Noto Serif TC", Georgia, serif;
+      font-size: 22px;
+      color: #1D2A23;
+    }
+
+    .pdf-meta-line {
+      font-size: 12px;
+      color: #55635B;
+      line-height: 1.5;
+    }
+
+    .pdf-sheet .md-article {
+      color: #1D2A23;
+      font-size: 13.5px;
+      line-height: 1.7;
+    }
+
+    .pdf-sheet .md-article h2 {
+      color: #1D2A23;
+      border-bottom-color: #E5DEC9;
+      font-size: 16.5px;
+    }
+
+    .pdf-sheet .md-article h3 {
+      color: #1E4335;
+      font-size: 14.5px;
+    }
+
+    .pdf-sheet .summary-table {
+      min-width: 0;
+      font-size: 12px;
+    }
+
+    .pdf-sheet .summary-table th {
+      background: #FAF8F3;
+      color: #55635B;
+      border-bottom-color: #E5DEC9;
+    }
+
+    .pdf-sheet .summary-table td {
+      color: #1D2A23;
+      border-bottom-color: #E5DEC9;
+    }
+
+    .pdf-sheet .table-scroll-hint {
+      display: none !important;
+    }
+
+    .pdf-sheet.pdf-export-clone {
+      max-width: 720px;
+      width: 720px;
+      border-radius: 0;
+      box-shadow: none;
+      padding: 18px 22px;
+    }
+
+    @media print {
+      header.topbar, .mobile-jump-bar, .workspace, .pdf-toolbar, .auth-overlay {
+        display: none !important;
+      }
+      .pdf-overlay {
+        position: static;
+        background: #fff;
+        padding: 0;
+        display: block !important;
+      }
+      .pdf-sheet {
+        box-shadow: none;
+        max-width: 100%;
+        padding: 0;
+      }
+    }
+
     .locked-section {
       opacity: 0.42;
       pointer-events: none;
@@ -1750,6 +1882,18 @@
       <div id="authErrorMsg" class="auth-error"></div>
       <button id="authSubmitBtn" class="btn-primary" type="submit" style="width: 100%;">進入行程規劃</button>
     </form>
+  </div>
+
+  <div id="pdfOverlay" class="pdf-overlay" role="dialog" aria-modal="true" aria-label="旅遊計畫 PDF 預覽">
+    <div class="pdf-toolbar">
+      <strong style="font-size: 14px; color: var(--ink);">旅遊計畫書 PDF 預覽</strong>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button id="btnPdfDownload" class="btn-primary btn-sm" type="button">📥 下載 PDF 檔案</button>
+        <button id="btnPdfPrint" class="nav-btn btn-sm" type="button">🖨️ 列印</button>
+        <button id="btnPdfClose" class="nav-btn btn-sm" type="button">關閉</button>
+      </div>
+    </div>
+    <div id="pdfSheet" class="pdf-sheet"></div>
   </div>
 
   <header class="topbar">
@@ -1956,7 +2100,10 @@
               <div class="section-kicker">GEMINI ITINERARY BRIEF & DETAILS</div>
               <h2 id="narrativeHeading" class="editorial-h2">簡易行程安排表與每日詳細導覽</h2>
             </div>
-            <span id="narrativeSourceBadge" class="status-pill">載入中…</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <button id="btnExportPdf" class="nav-btn btn-sm hidden" type="button">📄 匯出 PDF</button>
+              <span id="narrativeSourceBadge" class="status-pill">載入中…</span>
+            </div>
           </div>
           <div id="narrativeBody" style="display: flex; flex-direction: column; gap: 16px;"></div>
         </section>
@@ -4339,6 +4486,8 @@
       body.replaceChildren();
 
       if (state.isNarrativeLoading) {
+        const exportBtn = document.getElementById("btnExportPdf");
+        if (exportBtn) exportBtn.classList.add("hidden");
         badge.textContent = "AI 顧問規劃中…";
         badge.className = "status-pill";
         const loading = document.createElement("div");
@@ -4365,6 +4514,138 @@
 
       if (typeof nar.markdown === "string" && nar.markdown.trim()) {
         renderMarkdownToDom(body, nar.markdown, nar.map_routes || []);
+        const exportBtn = document.getElementById("btnExportPdf");
+        if (exportBtn) exportBtn.classList.remove("hidden");
+      }
+    }
+
+    function openPdfPreview() {
+      const nar = state.lastNarrative;
+      if (!nar || typeof nar.markdown !== "string" || !nar.markdown.trim()) return;
+
+      const sheet = document.getElementById("pdfSheet");
+      sheet.replaceChildren();
+
+      const citiesStr = state.stops.map((s) => `${s.city}(${s.days}天)`).join(" → ");
+      const tierInfo = TIER_PROFILES_INFO[state.activeTier] || TIER_PROFILES_INFO.standard;
+      const cfg = getCountryConfig(state.country);
+
+      const head = document.createElement("div");
+      head.className = "pdf-sheet-head";
+
+      const kicker = document.createElement("div");
+      kicker.className = "pdf-sheet-kicker";
+      kicker.textContent = "ROUTE STUDIO · BESPOKE TRAVEL ITINERARY";
+
+      const h1 = document.createElement("h1");
+      h1.textContent = `${state.country} ${Math.round(state.totalDays)} 天完整旅遊計畫書`;
+
+      const meta = document.createElement("div");
+      meta.className = "pdf-meta-line";
+      meta.textContent =
+        `路線：${citiesStr} ｜ 預算風格：${tierInfo.fallbackLabel}（${cfg.currencyDaily[state.activeTier] || ""}） ｜ 交通：${state.transportMode === "DRIVING" ? "自駕／包車" : "大眾運輸"} ｜ 製作時間：${new Date().toLocaleString("zh-TW")}`;
+
+      head.append(kicker, h1, meta);
+
+      const bodyWrap = document.createElement("div");
+      renderMarkdownToDom(bodyWrap, nar.markdown, nar.map_routes || []);
+
+      sheet.append(head, bodyWrap);
+
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+      const dlBtn = document.getElementById("btnPdfDownload");
+      if (dlBtn) {
+        dlBtn.textContent = isMobile ? "📤 分享／傳 LINE (PDF)" : "📥 下載 PDF 檔案";
+      }
+      document.getElementById("pdfOverlay").classList.add("open");
+    }
+
+    async function shareOrDownloadPdf() {
+      const sheet = document.getElementById("pdfSheet");
+      const dlBtn = document.getElementById("btnPdfDownload");
+      if (!sheet) return;
+      if (typeof window.html2pdf !== "function") {
+        window.print();
+        return;
+      }
+
+      const cityTag = (state.stops.map((s) => s.city).join("_") || state.country).replace(/[\\/:*?"<>|]/g, "");
+      const stamp = new Date().toISOString().slice(0, 10);
+      const filename = `${state.country}_${cityTag}_${Math.round(state.totalDays)}天旅遊計畫_${stamp}.pdf`;
+      const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
+
+      if (dlBtn) {
+        dlBtn.disabled = true;
+        dlBtn.textContent = "⏳ 製作 PDF 檔案中…";
+      }
+
+      let stageWrap = null;
+      try {
+        // 離屏固定 720px A4 緊湊排版複本，避免手機窄螢幕造成表格留白與 canvas 像素上限截斷
+        stageWrap = document.createElement("div");
+        stageWrap.style.cssText =
+          "position:fixed;left:-10000px;top:0;width:720px;background:#ffffff;z-index:-1;pointer-events:none;overflow:visible;";
+        const exportNode = sheet.cloneNode(true);
+        exportNode.removeAttribute("id");
+        exportNode.classList.add("pdf-export-clone");
+        stageWrap.appendChild(exportNode);
+        document.body.appendChild(stageWrap);
+
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const cloneH = Math.max(exportNode.scrollHeight || 1000, 1000);
+        const maxCanvasPixels = isMobile ? 9000000 : 18000000;
+        const targetScale = isMobile ? 1.5 : 2;
+        const safeScale = Math.max(
+          1,
+          Math.min(targetScale, Math.floor(Math.sqrt(maxCanvasPixels / (720 * cloneH)) * 100) / 100)
+        );
+
+        const opt = {
+          margin: [8, 8, 8, 8],
+          filename,
+          image: { type: "jpeg", quality: 0.94 },
+          html2canvas: {
+            scale: safeScale,
+            useCORS: true,
+            logging: false,
+            width: 720,
+            windowWidth: 720,
+            scrollX: 0,
+            scrollY: 0,
+          },
+          jsPDF: { unit: "mm", format: "a4", orientation: "portrait", compress: true },
+          pagebreak: { mode: ["css"], avoid: ["tr", "blockquote", "h2", "h3", ".day-heading-row"] },
+          enableLinks: true,
+        };
+
+        const pdfBlob = await window.html2pdf().set(opt).from(exportNode).outputPdf("blob");
+        const pdfFile = new File([pdfBlob], filename, { type: "application/pdf" });
+
+        if (isMobile && navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          await navigator.share({
+            files: [pdfFile],
+            title: `${state.country} ${Math.round(state.totalDays)} 天旅遊計畫書`,
+            text: `這是我用 Route Studio 整理的 ${state.country} 旅遊計畫 PDF（內含每日行程表與 Google Maps 連結）`,
+          });
+        } else {
+          const url = URL.createObjectURL(pdfBlob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+        }
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        window.print();
+      } finally {
+        if (stageWrap && stageWrap.parentNode) stageWrap.parentNode.removeChild(stageWrap);
+        if (dlBtn) {
+          dlBtn.disabled = false;
+          dlBtn.textContent = isMobile ? "📤 分享／傳 LINE (PDF)" : "📥 下載 PDF 檔案";
+        }
       }
     }
 
@@ -4413,6 +4694,13 @@
 
     document.getElementById("btnBannerReplan").onclick = runPlan;
     document.getElementById("btnOneClickPlan").onclick = oneClickPlan;
+    document.getElementById("btnExportPdf").onclick = openPdfPreview;
+    document.getElementById("btnPdfDownload").onclick = shareOrDownloadPdf;
+    document.getElementById("btnPdfPrint").onclick = () => window.print();
+    document.getElementById("btnPdfClose").onclick = () => document.getElementById("pdfOverlay").classList.remove("open");
+    document.getElementById("pdfOverlay").addEventListener("click", (e) => {
+      if (e.target.id === "pdfOverlay") e.target.classList.remove("open");
+    });
     document.getElementById("btnApplyCountryPreset").onclick = () => applyCountryPreset(false);
     document.getElementById("btnAutoAllocate").onclick = autoAllocateDays;
 
