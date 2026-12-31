@@ -360,7 +360,7 @@
 
     @media (max-width: 1024px) {
       .workspace {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
 
@@ -714,10 +714,12 @@
 
     .stage-stream {
       max-width: 900px;
+      width: 100%;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
       gap: 18px;
+      min-width: 0;
     }
 
     /* 雜誌卡片（參考 Travel Planner .msg.bot） */
@@ -727,6 +729,10 @@
       border-radius: var(--radius-lg);
       padding: 22px 26px;
       box-shadow: var(--shadow-card);
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow-wrap: anywhere;
     }
 
     @media (max-width: 640px) {
@@ -1172,6 +1178,11 @@
       font-size: 14.5px;
       line-height: 1.8;
       color: var(--ink);
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
 
     .md-article h2 {
@@ -1311,7 +1322,10 @@
     /* 簡易行程表與 AI 詳細文字導覽卡片 */
     .table-wrap {
       width: 100%;
+      max-width: 100%;
+      min-width: 0;
       overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
       border-top: 1.5px solid var(--ink);
       border-bottom: 1px solid var(--border-strong);
       margin-bottom: 16px;
@@ -1561,7 +1575,10 @@
       }
 
       .sidebar {
-        padding: 16px;
+        padding: 14px 14px 20px;
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
       }
 
       .rec-grid {
@@ -1572,11 +1589,11 @@
     @media (max-width: 768px) {
       header.topbar {
         padding: 10px 14px;
-        gap: 10px;
+        gap: 8px;
       }
 
       .brand-title {
-        font-size: 15.5px;
+        font-size: 15px;
       }
 
       .brand-sub {
@@ -1584,17 +1601,15 @@
       }
 
       .header-actions {
-        width: 100%;
-        justify-content: space-between;
-      }
-
-      .header-actions .btn-primary {
-        flex: 1;
-        min-height: 40px;
+        width: auto;
+        margin-left: auto;
+        justify-content: flex-end;
       }
 
       .header-actions .nav-btn {
-        min-height: 40px;
+        min-height: 36px;
+        padding: 6px 11px;
+        font-size: 12px;
       }
 
       /* 防止 iOS Safari 聚焦輸入框時自動放大畫面 */
@@ -1603,14 +1618,30 @@
         min-height: 40px;
       }
 
-      .chip {
-        min-height: 34px;
-        padding: 6px 12px;
+      .stepper input {
+        width: 48px !important;
+        font-size: 14px !important;
+        min-height: 36px !important;
       }
 
       .stepper button {
-        min-width: 36px;
-        min-height: 38px;
+        min-width: 34px;
+        min-height: 36px;
+        padding: 4px 8px;
+      }
+
+      .perspective-bar {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .seg-toggle {
+        width: 100%;
+      }
+
+      .seg-btn {
+        flex: 1;
+        text-align: center;
       }
 
       .one-click-plan-card {
@@ -1727,7 +1758,6 @@
       {% if show_travel_planner_link %}
       <a class="nav-btn" href="/" style="text-decoration:none;" title="前往 Travel Planner 機票與住宿比價頁">Travel Planner 機票／住宿</a>
       {% endif %}
-      <button id="btnPlan" class="btn-primary" type="button">產生三版本行程</button>
       <button id="btnResetDraft" class="nav-btn" type="button">重設草稿</button>
       <button id="btnThemeToggle" class="nav-btn" type="button" aria-label="切換深淺主題">深色模式</button>
     </div>
@@ -3238,16 +3268,10 @@
     /* ================= 渲染邏輯（全程使用安全 DOM API） ================= */
 
     function renderTopbar() {
-      const btnPlan = document.getElementById("btnPlan");
-      if (state.isLoading) {
-        btnPlan.disabled = true;
-        btnPlan.textContent = "計算中…";
-      } else if (state.planIsStale) {
-        btnPlan.disabled = false;
-        btnPlan.textContent = state.lastPlanResponse ? "重算三版本行程" : "產生三版本行程";
-      } else {
-        btnPlan.disabled = false;
-        btnPlan.textContent = "重新計算";
+      const btnOneClick = document.getElementById("btnOneClickPlan");
+      if (btnOneClick) {
+        btnOneClick.disabled = Boolean(state.isLoading);
+        btnOneClick.textContent = state.isLoading ? "AI 行程規劃中…" : "一鍵安排行程規劃";
       }
     }
 
@@ -4443,7 +4467,6 @@
     document.getElementById("btnPerspectiveLocal").onclick = () => setState({ searchPerspective: "local" });
     document.getElementById("btnPerspectiveTw").onclick = () => setState({ searchPerspective: "tw_tourist" });
 
-    document.getElementById("btnPlan").onclick = oneClickPlan;
     document.getElementById("btnBannerReplan").onclick = runPlan;
     document.getElementById("btnOneClickPlan").onclick = oneClickPlan;
     document.getElementById("btnApplyCountryPreset").onclick = () => applyCountryPreset(false);
