@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: travel-planner
+    name: travel-planner-food
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
@@ -21,3 +21,9 @@ services:
         sync: false
       - key: KAKAO_REST_API_KEY
         sync: false
+      - key: STUDIO_ROUTE_PATH
+        value: "/route-studio"
+      - key: STUDIO_MAX_OUTPUT_TOKENS
+        value: "4096"
+      - key: STUDIO_ENABLE_GROUNDING
+        value: "false"
