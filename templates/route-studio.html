@@ -1718,7 +1718,60 @@
       }
 
       .editorial-h2 {
-        font-size: 17.5px;
+        font-size: 17px;
+      }
+
+      .card-meta-bar {
+        gap: 8px;
+      }
+
+      .tier-card {
+        padding: 12px 13px;
+      }
+
+      .day-heading-row {
+        gap: 8px;
+        margin: 16px 0 8px;
+      }
+
+      .day-gmap-btn {
+        font-size: 11.5px;
+        padding: 5px 10px;
+      }
+
+      .md-article {
+        font-size: 14px;
+        line-height: 1.72;
+      }
+
+      .md-article ul {
+        padding-left: 16px;
+      }
+
+      .pdf-overlay {
+        padding: 10px 8px calc(24px + env(safe-area-inset-bottom));
+      }
+
+      .pdf-toolbar {
+        padding: 8px 10px;
+      }
+
+      .pdf-toolbar > div {
+        width: 100%;
+      }
+
+      #btnPdfDownload {
+        flex: 1;
+        min-height: 38px;
+      }
+
+      .pdf-sheet {
+        padding: 16px 14px;
+        border-radius: 10px;
+      }
+
+      .pdf-sheet h1 {
+        font-size: 18px;
       }
     }
 
@@ -1741,6 +1794,9 @@
     }
 
     .pdf-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
       width: 100%;
       max-width: 780px;
       display: flex;
@@ -1753,6 +1809,7 @@
       border: 1px solid var(--border-strong);
       border-radius: 12px;
       padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
     }
 
     .pdf-sheet {
@@ -1761,18 +1818,19 @@
       background: #ffffff;
       color: #1D2A23;
       border-radius: 12px;
-      padding: 28px 32px;
+      padding: 26px 30px;
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+      overflow-wrap: anywhere;
     }
 
     .pdf-sheet-head {
       border-bottom: 2px solid #1E4335;
       padding-bottom: 12px;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
 
     .pdf-sheet-kicker {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 700;
       letter-spacing: 0.14em;
       color: #A67C37;
@@ -1781,59 +1839,158 @@
     .pdf-sheet h1 {
       margin: 4px 0 6px;
       font-family: "Noto Serif TC", Georgia, serif;
-      font-size: 22px;
+      font-size: 21px;
       color: #1D2A23;
     }
 
     .pdf-meta-line {
-      font-size: 12px;
+      font-size: 11.5px;
       color: #55635B;
-      line-height: 1.5;
+      line-height: 1.55;
+    }
+
+    .pdf-sheet-footer {
+      margin-top: 18px;
+      padding-top: 10px;
+      border-top: 1px solid #E5DEC9;
+      font-size: 10.5px;
+      color: #7B877F;
+      text-align: center;
     }
 
     .pdf-sheet .md-article {
       color: #1D2A23;
-      font-size: 13.5px;
+      font-size: 13px;
       line-height: 1.7;
     }
 
     .pdf-sheet .md-article h2 {
       color: #1D2A23;
       border-bottom-color: #E5DEC9;
-      font-size: 16.5px;
+      font-size: 16px;
+      page-break-after: avoid;
+      break-after: avoid;
     }
 
     .pdf-sheet .md-article h3 {
       color: #1E4335;
-      font-size: 14.5px;
+      font-size: 14px;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    .pdf-sheet .md-article blockquote {
+      background: #FDF5F1;
+      border-left-color: #B85D3B;
+      color: #1D2A23;
+      page-break-inside: avoid;
+      break-inside: avoid;
     }
 
     .pdf-sheet .summary-table {
       min-width: 0;
-      font-size: 12px;
+      font-size: 11.5px;
     }
 
     .pdf-sheet .summary-table th {
       background: #FAF8F3;
       color: #55635B;
       border-bottom-color: #E5DEC9;
+      padding: 7px 6px;
     }
 
     .pdf-sheet .summary-table td {
       color: #1D2A23;
       border-bottom-color: #E5DEC9;
+      padding: 7px 6px;
     }
 
     .pdf-sheet .table-scroll-hint {
       display: none !important;
     }
 
+    /* A4 離屏 720px 匯出專用排版：鎖定表格不超出寬度、防止標題孤立分頁 */
     .pdf-sheet.pdf-export-clone {
       max-width: 720px;
       width: 720px;
       border-radius: 0;
       box-shadow: none;
-      padding: 18px 22px;
+      padding: 14px 18px;
+    }
+
+    .pdf-sheet.pdf-export-clone .md-article {
+      font-size: 12px;
+      line-height: 1.62;
+    }
+
+    .pdf-sheet.pdf-export-clone .md-article h2 {
+      font-size: 14.5px;
+      margin: 14px 0 6px;
+    }
+
+    .pdf-sheet.pdf-export-clone .day-heading-row {
+      flex-wrap: nowrap;
+      margin: 14px 0 6px;
+      padding-left: 9px;
+      border-left: 3px solid #1E4335;
+      page-break-after: avoid;
+      break-after: avoid;
+    }
+
+    .pdf-sheet.pdf-export-clone .day-heading-row h3 {
+      font-size: 13px;
+    }
+
+    .pdf-sheet.pdf-export-clone .day-gmap-btn {
+      font-size: 10px;
+      padding: 3px 8px;
+      background: #F3EFE6;
+      border-color: #D4CBB3;
+    }
+
+    .pdf-sheet.pdf-export-clone .table-wrap {
+      overflow: visible !important;
+      margin-bottom: 12px;
+    }
+
+    .pdf-sheet.pdf-export-clone .summary-table {
+      width: 100% !important;
+      min-width: 0 !important;
+      table-layout: fixed;
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+
+    .pdf-sheet.pdf-export-clone .summary-table.is-itinerary-table th:nth-child(1),
+    .pdf-sheet.pdf-export-clone .summary-table.is-itinerary-table td:nth-child(1) {
+      width: 10%;
+    }
+
+    .pdf-sheet.pdf-export-clone .summary-table.is-itinerary-table th:nth-child(2),
+    .pdf-sheet.pdf-export-clone .summary-table.is-itinerary-table td:nth-child(2) {
+      width: 11%;
+    }
+
+    .pdf-sheet.pdf-export-clone .summary-table td {
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .pdf-sheet.pdf-export-clone .md-article ul {
+      padding-left: 16px;
+      margin: 4px 0 8px;
+    }
+
+    .pdf-sheet.pdf-export-clone .md-article li {
+      margin: 3px 0;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .pdf-sheet.pdf-export-clone .md-article blockquote {
+      padding: 8px 11px;
+      margin: 8px 0;
+      font-size: 11.5px;
     }
 
     @media print {
@@ -4550,7 +4707,11 @@
       const bodyWrap = document.createElement("div");
       renderMarkdownToDom(bodyWrap, nar.markdown, nar.map_routes || []);
 
-      sheet.append(head, bodyWrap);
+      const footer = document.createElement("div");
+      footer.className = "pdf-sheet-footer";
+      footer.textContent = "Route Studio 旅遊計畫書 · PDF 內所有景點、美食與每日 Google Maps 路線連結皆可直接點擊開啟";
+
+      sheet.append(head, bodyWrap, footer);
 
       const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth <= 1024);
       const dlBtn = document.getElementById("btnPdfDownload");
