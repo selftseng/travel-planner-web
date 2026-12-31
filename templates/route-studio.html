@@ -4734,13 +4734,14 @@
 
       let stageWrap = null;
       try {
-        // 離屏固定 720px A4 緊湊排版複本，避免手機窄螢幕造成表格留白與 canvas 像素上限截斷
+        // 固定置於 (0, 0) 且藏在 PDF 遮罩後方（z-index: -9999），徹底避免 left:-10000px 造成 html2canvas 水平偏移截斷左半邊文字
         stageWrap = document.createElement("div");
         stageWrap.style.cssText =
-          "position:fixed;left:-10000px;top:0;width:720px;background:#ffffff;z-index:-1;pointer-events:none;overflow:visible;";
+          "position:fixed;left:0;top:0;width:720px;margin:0;padding:0;background:#ffffff;z-index:-9999;pointer-events:none;overflow:visible;";
         const exportNode = sheet.cloneNode(true);
         exportNode.removeAttribute("id");
         exportNode.classList.add("pdf-export-clone");
+        exportNode.style.margin = "0";
         stageWrap.appendChild(exportNode);
         document.body.appendChild(stageWrap);
 
@@ -4754,13 +4755,15 @@
         );
 
         const opt = {
-          margin: [8, 8, 8, 8],
+          margin: [10, 10, 10, 10],
           filename,
           image: { type: "jpeg", quality: 0.94 },
           html2canvas: {
             scale: safeScale,
             useCORS: true,
             logging: false,
+            x: 0,
+            y: 0,
             width: 720,
             windowWidth: 720,
             scrollX: 0,
