@@ -40,7 +40,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter
-from flask import Flask, jsonify, render_template_string, request, session
+from flask import Flask, jsonify, render_template, render_template_string, request, session
 from google import genai
 from google.genai import types
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -3941,17 +3941,16 @@ def handle_payload_too_large(_err):
 
 @app.route("/", methods=["GET"])
 def index():
-    # 每次載入或重新整理頁面時強制清除舊 Session，要求重新輸入 APP_ACCESS_PASSWORD
+    # 每次載入或重新整理首頁時強制清除舊 Session，要求重新輸入 APP_ACCESS_PASSWORD
     if APP_ACCESS_PASSWORD or AUTH_LOCKED_NO_PASSWORD:
         session.clear()
     csrf_token = _ensure_csrf_token()
     resp = app.make_response(
-        render_template_string(
-            HTML_TEMPLATE,
+        render_template(
+            "route-studio.html",
             require_password=bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
             csrf_token=csrf_token,
-            idle_timeout_ms=IDLE_TIMEOUT_SEC * 1000,
-            studio_route_path=STUDIO_ROUTE_PATH,
+            show_travel_planner_link=False,
         )
     )
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -3959,7 +3958,16 @@ def index():
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "SAMEORIGIN"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    resp.headers["Content-Security-Policy"] = CSP_POLICY
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "frame-ancestors 'self'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
     return resp
 
 
@@ -4363,7 +4371,7 @@ try:
             model_name=GEMINI_ESTIMATE_MODEL,
             csrf_provider=_ensure_csrf_token,
             auth_decorator=require_auth,
-            show_travel_planner_link=True,
+            show_travel_planner_link=False,
             route_path=STUDIO_ROUTE_PATH,
         )
     )

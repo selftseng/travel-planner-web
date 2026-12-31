@@ -1327,10 +1327,52 @@
       font-size: 12px;
     }
 
+    /* 登入密碼鎖遮罩（僅於雲端啟用 APP_ACCESS_PASSWORD 時顯示） */
+    .auth-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(17, 23, 20, 0.72);
+      backdrop-filter: blur(8px);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+
+    .auth-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 18px;
+      padding: 26px 24px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .auth-error {
+      font-size: 12.5px;
+      color: var(--danger);
+      min-height: 18px;
+    }
+
     .hidden { display: none !important; }
   </style>
 </head>
-<body>
+<body data-require-password="{{ '1' if require_password else '0' }}">
+  <div id="authOverlay" class="auth-overlay {{ '' if require_password else 'hidden' }}" role="dialog" aria-modal="true" aria-label="存取密碼驗證">
+    <form id="authForm" class="auth-card">
+      <div class="dossier-kicker">ROUTE STUDIO · ACCESS</div>
+      <h2 class="editorial-h2" style="margin: 0;">請輸入存取密碼</h2>
+      <p class="muted" style="margin: 0;">輸入您在 Render 設定的存取密碼即可解鎖多城市行程規劃與 Gemini AI 詳解。</p>
+      <input id="authPasswordInput" type="password" autocomplete="current-password" placeholder="請輸入存取密碼" required />
+      <div id="authErrorMsg" class="auth-error"></div>
+      <button id="authSubmitBtn" class="btn-primary" type="submit" style="width: 100%;">進入 Route Studio</button>
+    </form>
+  </div>
+
   <header class="topbar">
     <div class="brand-group">
       <div class="brand-mark" aria-hidden="true">旅</div>
@@ -2233,14 +2275,90 @@
         ...(options.markStale ? { planIsStale: true } : {}),
       };
       scheduleSave(state);
-      render();
+      const authOverlay = document.getElementById("authOverlay");
+    const authForm = document.getElementById("authForm");
+    if (authForm) {
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pwdEl = document.getElementById("authPasswordInput");
+        const errEl = document.getElementById("authErrorMsg");
+        const btnEl = document.getElementById("authSubmitBtn");
+        errEl.textContent = "";
+        btnEl.disabled = true;
+        btnEl.textContent = "驗證中…";
+        try {
+          const resp = await fetch("/auth/login", {
+            method: "POST",
+            headers: getCsrfHeaders(),
+            body: JSON.stringify({ password: pwdEl.value }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.authenticated) {
+            errEl.textContent = data.error || "密碼錯誤，請再試一次。";
+            btnEl.disabled = false;
+            btnEl.textContent = "進入 Route Studio";
+            return;
+          }
+          if (data.csrf_token) {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", data.csrf_token);
+          }
+          pwdEl.value = "";
+          authOverlay.classList.add("hidden");
+        } catch {
+          errEl.textContent = "連線失敗，請稍後再試。";
+          btnEl.disabled = false;
+          btnEl.textContent = "進入 Route Studio";
+        }
+      });
+    }
+
+    render();
     }
 
     function dispatchReducer(action) {
       const next = studioReducer(state, action);
       state = { ...state, ...next };
       scheduleSave(state);
-      render();
+      const authOverlay = document.getElementById("authOverlay");
+    const authForm = document.getElementById("authForm");
+    if (authForm) {
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pwdEl = document.getElementById("authPasswordInput");
+        const errEl = document.getElementById("authErrorMsg");
+        const btnEl = document.getElementById("authSubmitBtn");
+        errEl.textContent = "";
+        btnEl.disabled = true;
+        btnEl.textContent = "驗證中…";
+        try {
+          const resp = await fetch("/auth/login", {
+            method: "POST",
+            headers: getCsrfHeaders(),
+            body: JSON.stringify({ password: pwdEl.value }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.authenticated) {
+            errEl.textContent = data.error || "密碼錯誤，請再試一次。";
+            btnEl.disabled = false;
+            btnEl.textContent = "進入 Route Studio";
+            return;
+          }
+          if (data.csrf_token) {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", data.csrf_token);
+          }
+          pwdEl.value = "";
+          authOverlay.classList.add("hidden");
+        } catch {
+          errEl.textContent = "連線失敗，請稍後再試。";
+          btnEl.disabled = false;
+          btnEl.textContent = "進入 Route Studio";
+        }
+      });
+    }
+
+    render();
     }
 
     function getStopsDaySum(stops) {
@@ -4006,8 +4124,84 @@
       clearTimeout(saveTimer);
       try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* 忽略 */ }
       state = makeDefaultState("日本");
-      render();
+      const authOverlay = document.getElementById("authOverlay");
+    const authForm = document.getElementById("authForm");
+    if (authForm) {
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pwdEl = document.getElementById("authPasswordInput");
+        const errEl = document.getElementById("authErrorMsg");
+        const btnEl = document.getElementById("authSubmitBtn");
+        errEl.textContent = "";
+        btnEl.disabled = true;
+        btnEl.textContent = "驗證中…";
+        try {
+          const resp = await fetch("/auth/login", {
+            method: "POST",
+            headers: getCsrfHeaders(),
+            body: JSON.stringify({ password: pwdEl.value }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.authenticated) {
+            errEl.textContent = data.error || "密碼錯誤，請再試一次。";
+            btnEl.disabled = false;
+            btnEl.textContent = "進入 Route Studio";
+            return;
+          }
+          if (data.csrf_token) {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", data.csrf_token);
+          }
+          pwdEl.value = "";
+          authOverlay.classList.add("hidden");
+        } catch {
+          errEl.textContent = "連線失敗，請稍後再試。";
+          btnEl.disabled = false;
+          btnEl.textContent = "進入 Route Studio";
+        }
+      });
+    }
+
+    render();
     };
+
+    const authOverlay = document.getElementById("authOverlay");
+    const authForm = document.getElementById("authForm");
+    if (authForm) {
+      authForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pwdEl = document.getElementById("authPasswordInput");
+        const errEl = document.getElementById("authErrorMsg");
+        const btnEl = document.getElementById("authSubmitBtn");
+        errEl.textContent = "";
+        btnEl.disabled = true;
+        btnEl.textContent = "驗證中…";
+        try {
+          const resp = await fetch("/auth/login", {
+            method: "POST",
+            headers: getCsrfHeaders(),
+            body: JSON.stringify({ password: pwdEl.value }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.authenticated) {
+            errEl.textContent = data.error || "密碼錯誤，請再試一次。";
+            btnEl.disabled = false;
+            btnEl.textContent = "進入 Route Studio";
+            return;
+          }
+          if (data.csrf_token) {
+            const meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.setAttribute("content", data.csrf_token);
+          }
+          pwdEl.value = "";
+          authOverlay.classList.add("hidden");
+        } catch {
+          errEl.textContent = "連線失敗，請稍後再試。";
+          btnEl.disabled = false;
+          btnEl.textContent = "進入 Route Studio";
+        }
+      });
+    }
 
     render();
   </script>
