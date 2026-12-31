@@ -10,7 +10,7 @@ from studio_schemas_v11 import (
 )
 
 SLOT_ORDER = ("morning", "lunch", "afternoon", "dinner", "night")
-TIER_LABELS = {"budget": "小資經濟版", "standard": "標準均衡版", "luxury": "豪華享受版"}
+TIER_LABELS = {"budget": "小資經濟", "standard": "標準均衡", "luxury": "豪華享受"}
 
 @dataclass(frozen=True)
 class IntercityLegEstimate:
