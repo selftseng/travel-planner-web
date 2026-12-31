@@ -1625,6 +1625,13 @@
         align-items: stretch;
       }
 
+      .perspective-info strong,
+      .perspective-info .muted {
+        display: block;
+        -webkit-line-clamp: unset;
+        overflow: visible;
+      }
+
       .seg-toggle {
         width: 100%;
       }
@@ -2211,7 +2218,6 @@
               <button id="btnPerspectiveTw" class="seg-btn" type="button">台灣觀光客視角</button>
             </div>
           </div>
-          <p id="recCountHint" class="muted" style="margin: 0;">以下依您目前選擇的路線城市與視角整理必訪景點與人氣美食（最多顯示 12 項，保留原文店名供座標查詢）。</p>
           <div id="recGrid" class="rec-grid"></div>
         </section>
 
@@ -4048,17 +4054,6 @@
         }
       }
       const items = allItems.slice(0, 12);
-      const reserveCount = Array.isArray(state.reservePool) ? state.reservePool.length : 0;
-      const recHint = document.getElementById("recCountHint");
-      if (recHint) {
-        if (state.isDiscoverLoading) {
-          recHint.textContent = "正在依 Google Places 評分與社群熱度即時排序熱門美食餐飲…";
-        } else if (reserveCount > 0) {
-          recHint.textContent = `依評分與熱度精選前 ${items.length} 間美食餐飲（上限 12 間；另有 ${reserveCount} 間高評價餐飲已預存，將於行程規劃時納入參考）。`;
-        } else {
-          recHint.textContent = `已依所選城市整理 ${items.length} 間熱門美食與咖啡甜點介紹（上限 12 間，保留原文店名供導航查詢）。`;
-        }
-      }
 
       if (items.length === 0) {
         const empty = document.createElement("div");
