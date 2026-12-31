@@ -104,7 +104,7 @@ STUDIO_SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語
 
 4. 【高易讀性雜誌風 Markdown 結構（固定 4 大分區）】：
    - `## 一、旅程重點摘要`：2–3 行重點（總天數、城市路線、預算風格、核心亮點）。
-   - `## 二、簡易行程總表`：使用精簡 5 欄 Markdown 表格（`| 天數／城市 | 上午 | 午餐 | 下午 | 晚餐與夜間 |`），讓手機橫滑也清爽易讀。
+   - `## 二、簡易行程總表`：使用精簡 6 欄 Markdown 表格，**將「天數」與「城市」分為兩個獨立欄位**（`| 天數 | 城市 | 上午 | 午餐 | 下午 | 晚餐與夜間 |`，例如 `| Day 1 | 東京 | ... |`），讓手機橫滑也清爽易讀。
    - `## 三、每日詳細行程與交通攻略`：用 `### Day 1・城市（主題區域）` 到 `### Day N`，每天依序包含：
      - **上午／午餐／下午／晚餐與夜間**：具體順路動線、建議停留時間、景點亮點與必吃料理（景點與餐廳附可點擊超連結）。
      - **🚕 當日交通動線**：具體地鐵／鐵路／計程車銜接與車程估計。
@@ -436,8 +436,8 @@ def _build_fallback_markdown(payload: dict[str, Any], model: str, reason: str, p
         f"- **交通策略**：{tier_info['transit']}",
         "",
         "## 二、簡易行程總表",
-        "| 天數／城市 | 上午 | 午餐 | 下午 | 晚餐與夜間 |",
-        "|---|---|---|---|---|",
+        "| 天數 | 城市 | 上午 | 午餐 | 下午 | 晚餐與夜間 |",
+        "|---|---|---|---|---|---|",
     ]
 
     daily_sections: list[str] = ["", "## 三、每日詳細行程與交通攻略"]
@@ -508,7 +508,7 @@ def _build_fallback_markdown(payload: dict[str, Any], model: str, reason: str, p
         dn_txt = _fmt(["dinner", "night"], f"{city}口碑晚餐與夜景")
         seg = luggage_by_day.get(day_num)
 
-        lines.append(f"| Day {day_num}・{city} | {m_txt} | {l_txt} | {a_txt} | {dn_txt} |")
+        lines.append(f"| Day {day_num} | {city} | {m_txt} | {l_txt} | {a_txt} | {dn_txt} |")
         summary_table.append({
             "day": f"Day {day_num}",
             "date": f"{date_str}（{wk}）" if wk else date_str,
