@@ -63,6 +63,9 @@ def create_studio_blueprint(
     auth_decorator: Callable[[Callable[..., Any]], Callable[..., Any]] | None = None,
     show_travel_planner_link: bool = True,
     route_path: str = "/route-studio",
+    place_fn: Callable[..., Any] | None = None,
+    transit_fn: Callable[..., Any] | None = None,
+    blog_fn: Callable[..., Any] | None = None,
 ) -> Blueprint:
     """建立可獨立掛載的 Route Studio Blueprint，直接共用 Travel Planner 既有的 Gemini Client 與登入保護。"""
     bp = Blueprint("studio_bp", __name__)
@@ -146,6 +149,9 @@ def create_studio_blueprint(
                 payload,
                 genai_client=genai_client,
                 model_name=model_name,
+                place_fn=place_fn,
+                transit_fn=transit_fn,
+                blog_fn=blog_fn,
             )
         ), 200
 

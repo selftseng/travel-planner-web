@@ -4368,11 +4368,14 @@ try:
     app.register_blueprint(
         create_studio_blueprint(
             genai_client=client,
-            model_name=GEMINI_ESTIMATE_MODEL,
+            model_name=GEMINI_MODEL,
             csrf_provider=_ensure_csrf_token,
             auth_decorator=require_auth,
             show_travel_planner_link=False,
             route_path=STUDIO_ROUTE_PATH,
+            place_fn=get_place_location,
+            transit_fn=get_smart_transit_route,
+            blog_fn=search_travel_blogs,
         )
     )
 except Exception as _studio_err:
