@@ -15,7 +15,7 @@ logger = logging.getLogger("route-studio-gemini")
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash")
-DEFAULT_MAX_OUTPUT_TOKENS = 6144
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
 TIER_META = {
     "budget": {
@@ -106,11 +106,11 @@ STUDIO_SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語
    - `## 一、旅程重點摘要`：2–3 行重點（總天數、城市路線、預算風格、核心亮點）。
    - `## 二、簡易行程總表`：使用精簡 6 欄 Markdown 表格，**將「天數」與「城市」分為兩個獨立欄位**（`| 天數 | 城市 | 上午 | 午餐 | 下午 | 晚餐與夜間 |`，例如 `| Day 1 | 東京 | ... |`），讓手機橫滑也清爽易讀。
    - `## 三、每日詳細行程與交通攻略`：用 `### Day 1・城市（主題區域）` 到 `### Day N`，每天依序包含：
-     - **上午／午餐／下午／晚餐與夜間**：具體順路動線、建議停留時間、景點亮點與必吃料理（景點與餐廳附可點擊超連結）。
+     - **上午／午餐／下午／晚餐與夜間**：具體順路動線、建議停留時間、景點亮點與必吃料理（每個景點／餐廳直接以 `[中文名稱（原文）](地圖或官網網址)` 附上連結，並於括號內簡註地址或電話，避免重複貼兩次相同長網址）。
      - **🚕 當日交通動線**：具體地鐵／鐵路／計程車銜接與車程估計。
-     - **📍 當日景點與美食聯絡資訊**：條列當日重點地點之「名稱（原文）｜地址｜電話｜連結」。
-     - `> 💡 **當日注意點**：...`（2–3 點實用提醒：預約、排隊尖峰、公休日或雨備）。
+     - `> 💡 **當日注意點**：...`（2 點實用提醒：預約、排隊尖峰、公休日或雨備）。
    - `## 四、整體交通與行前注意點`：3–4 條實用總提醒（交通卡／票券、訂位、行李與氣候）。
+   - **完整輸出鐵則**：無論總天數為幾天，**必須完整寫完從 Day 1 到最後一天（Day N）以及「四、整體交通與行前注意點」**，絕不可中途省略或截斷。
    - **地圖路線座標區塊（必須附在回覆最末端）**：請用三個反引號包住 `map_routes_json`，列出 Day 1 到最後一天每天 3～5 個重點景點／餐廳的正確經緯度（lat, lng），供前端繪製多日分色路線地圖：
 ```map_routes_json
 [{"day": 1, "city": "東京", "places": [{"name": "淺草寺", "local_name": "浅草寺", "slot": "上午", "lat": 35.7148, "lng": 139.7967}]}]
@@ -122,7 +122,7 @@ STUDIO_SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語
 def _get_max_output_tokens() -> int:
     try:
         val = int(os.environ.get("STUDIO_MAX_OUTPUT_TOKENS", str(DEFAULT_MAX_OUTPUT_TOKENS)))
-        return max(1024, min(8192, val))
+        return max(2048, min(16384, val))
     except ValueError:
         return DEFAULT_MAX_OUTPUT_TOKENS
 
@@ -614,6 +614,7 @@ def generate_studio_narrative(
                 candidate_models.append(m)
 
         last_err_name = "UnknownError"
+        total_days_expected = len(((payload.get("plan_response") or {}).get("plans") or {}).get(str(payload.get("active_tier") or "standard"), {}).get("days") or [])
         for try_model in candidate_models:
             configs_to_try: list[tuple[bool, dict[str, Any]]] = []
             base_cfg: dict[str, Any] = {
@@ -635,6 +636,47 @@ def generate_studio_narrative(
                     )
                     md_text = (getattr(resp, "text", "") or "").strip()
                     if len(md_text) >= 120:
+                        # 偵測是否因 MAX_TOKENS 或缺少最後一天而截斷，若是則自動接續補寫完畢
+                        finish_reason = ""
+                        try:
+                            cands = getattr(resp, "candidates", None) or []
+                            if cands:
+                                finish_reason = str(getattr(cands[0], "finish_reason", "") or "").upper()
+                        except Exception:
+                            finish_reason = ""
+                        missing_last_day = total_days_expected >= 2 and (f"Day {total_days_expected}" not in md_text)
+                        if "MAX_TOKENS" in finish_reason or missing_last_day:
+                            try:
+                                cont_prompt = (
+                                    f"你剛才的旅遊行程輸出尚未結束（目前尾端內容如下）：\n"
+                                    f"---\n{md_text[-600:]}\n---\n"
+                                    f"請從中斷處無縫接續寫完剩餘的天數（直到 Day {total_days_expected}）、"
+                                    f"「## 四、整體交通與行前注意點」以及最後的 ```map_routes_json``` 區塊，不要重複前面已寫過的段落。"
+                                )
+                                cont_cfg = (
+                                    genai_types.GenerateContentConfig(
+                                        system_instruction=STUDIO_SYSTEM_PROMPT,
+                                        temperature=0.3,
+                                        max_output_tokens=max_tokens,
+                                    )
+                                    if genai_types is not None
+                                    else {
+                                        "system_instruction": STUDIO_SYSTEM_PROMPT,
+                                        "temperature": 0.3,
+                                        "max_output_tokens": max_tokens,
+                                    }
+                                )
+                                cont_resp = genai_client.models.generate_content(
+                                    model=try_model,
+                                    contents=cont_prompt,
+                                    config=cont_cfg,
+                                )
+                                cont_text = (getattr(cont_resp, "text", "") or "").strip()
+                                if cont_text:
+                                    md_text = f"{md_text}\n\n{cont_text}"
+                            except Exception as cont_exc:
+                                logger.warning("Gemini continuation skipped: %s", cont_exc)
+
                         cleaned_md, map_routes = _extract_map_routes_and_clean_md(md_text)
                         if not map_routes:
                             fb = _build_fallback_markdown(payload, try_model, "coords_fallback", prefetched)
