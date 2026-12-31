@@ -4,10 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
-  <meta name="gmaps-browser-key" content="{{ google_maps_browser_key|default('') }}" />
   <title>Route Studio｜精品旅遊動線與多城市行程規劃</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="anonymous" />
-  <script defer src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin="anonymous"></script>
   <style>
     /* 對齊 Travel Planner（Voyage AI）精品旅遊雜誌編輯風設計代幣 */
     :root {
@@ -1267,81 +1264,40 @@
       color: var(--accent);
     }
 
-    /* 多日分色行程路線地圖卡片 */
-    .map-canvas {
-      width: 100%;
-      height: 380px;
-      border-radius: 14px;
-      border: 1px solid var(--border-strong);
-      overflow: hidden;
-      background: var(--surface-warm);
-      z-index: 1;
-    }
-
-    @media (max-width: 640px) {
-      .map-canvas {
-        height: 300px;
-      }
-    }
-
-    .map-legend-row {
+    /* Day 標題與右側 Google Maps 路線按鈕列 */
+    .day-heading-row {
       display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
       flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 12px;
+      margin: 20px 0 8px;
     }
 
-    .map-day-chip {
+    .day-heading-row h3 {
+      margin: 0;
+    }
+
+    .day-gmap-btn {
+      margin-left: auto;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
+      gap: 5px;
+      padding: 5px 12px;
       border-radius: 999px;
       border: 1px solid var(--border-strong);
-      background: var(--surface);
-      color: var(--ink);
+      background: var(--surface-warm);
+      color: var(--brand) !important;
+      text-decoration: none !important;
       font-size: 12px;
       font-weight: 600;
-    }
-
-    .map-day-chip.active {
-      border-color: var(--brand);
-      background: var(--brand-soft);
-      color: var(--brand);
-    }
-
-    .map-color-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
+      white-space: nowrap;
       flex-shrink: 0;
     }
 
-    .gmap-dir-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 12px;
-    }
-
-    .gmap-dir-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border-strong);
-      background: var(--surface-tint);
-      color: var(--ink);
-      text-decoration: none;
-      font-size: 12px;
-      font-weight: 600;
-    }
-
-    .gmap-dir-link:hover {
+    .day-gmap-btn:hover {
       border-color: var(--brand);
       background: var(--brand-soft);
-      color: var(--brand);
     }
 
     /* 簡易行程表與 AI 詳細文字導覽卡片 */
@@ -1983,20 +1939,6 @@
             </p>
           </div>
           <button id="btnOneClickPlan" class="btn-primary one-click-plan-btn" type="button">一鍵安排行程規劃</button>
-        </section>
-
-        <!-- 區塊 C1：多日行程分色互動路線地圖 -->
-        <section id="routeMapCard" class="editorial-card hidden" aria-label="多日行程分色路線地圖">
-          <div class="card-meta-bar">
-            <div>
-              <div class="section-kicker">MULTI-DAY ROUTE MAP</div>
-              <h2 class="editorial-h2">每日行程分色路線地圖</h2>
-            </div>
-            <span id="mapEngineBadge" class="status-pill">互動路線地圖</span>
-          </div>
-          <div id="mapLegendRow" class="map-legend-row" role="group" aria-label="篩選地圖天數"></div>
-          <div id="routeMapCanvas" class="map-canvas"></div>
-          <div id="gmapDirRow" class="gmap-dir-row"></div>
         </section>
 
         <!-- 區塊 C2：Gemini 低階模型產生的簡易行程表與每日詳細文字／交通／聯絡資訊 -->
@@ -2678,16 +2620,6 @@
       }
     }
 
-    const DAY_ROUTE_COLORS = [
-      "#1E4335", // Day 1 森林綠
-      "#B85D3B", // Day 2 陶土橘
-      "#2563EB", // Day 3 寶石藍
-      "#7C3AED", // Day 4 紫羅蘭
-      "#D97706", // Day 5 鎏金琥珀
-      "#DB2777", // Day 6 玫瑰紅
-      "#0891B2", // Day 7 湖水青
-    ];
-
     // 每次開啟網頁預設皆從「日本・東京」起手，避免被上次停留在其他國家（如台灣純瀏覽模式）的快取卡住
     let state = makeDefaultState("日本");
     let saveTimer = null;
@@ -2695,13 +2627,6 @@
     let discoverAbortCtrl = null;
     const narrativeCache = new Map();
     const discoverCache = new Map();
-    let leafletMap = null;
-    let leafletLayerGroup = null;
-    let gmapsInstance = null;
-    let gmapsOverlays = [];
-    let gmapsLoadPromise = null;
-    let selectedMapDay = "all";
-    let lastRenderedMapSig = "";
 
     function isSafeHttpUrl(raw) {
       if (typeof raw !== "string" || !raw.trim()) return false;
@@ -3280,6 +3205,7 @@
             recommendation_channel: state.recChannel || "all",
             stops: state.stops,
             candidates: state.candidates,
+            discovered_picks: state.discoveredPicks || [],
             reserve_pool: state.reservePool || [],
             place_hints: hints,
             plan_response: planData,
@@ -3446,7 +3372,6 @@
       document.getElementById("editionsSection").classList.toggle("hidden", isTw);
       if (isTw) {
         document.getElementById("emptyPreviewCard").classList.add("hidden");
-        document.getElementById("routeMapCard").classList.add("hidden");
         document.getElementById("narrativeCard").classList.add("hidden");
         document.getElementById("luggageCard").classList.add("hidden");
         document.getElementById("conflictsCard").classList.add("hidden");
@@ -4240,9 +4165,25 @@
       }
     }
 
-    function renderMarkdownToDom(container, mdText) {
+    function buildGoogleMapsDirUrl(dayRoute) {
+      const pts = (dayRoute?.places || []).map((p) => `${p.lat},${p.lng}`);
+      if (pts.length === 0) return "";
+      if (pts.length === 1) {
+        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pts[0])}`;
+      }
+      const origin = encodeURIComponent(pts[0]);
+      const dest = encodeURIComponent(pts[pts.length - 1]);
+      const mid = pts.slice(1, -1).map(encodeURIComponent).join("|");
+      return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}${mid ? `&waypoints=${mid}` : ""}&travelmode=transit`;
+    }
+
+    function renderMarkdownToDom(container, mdText, mapRoutes = []) {
       const article = document.createElement("div");
       article.className = "md-article";
+      const routesByDay = new Map();
+      for (const r of Array.isArray(mapRoutes) ? mapRoutes : []) {
+        if (r && r.day) routesByDay.set(Number(r.day), r);
+      }
       const lines = String(mdText || "").replace(/\r\n/g, "\n").split("\n");
       let i = 0;
 
@@ -4278,7 +4219,7 @@
           thead.appendChild(hr);
           table.appendChild(thead);
 
-          i += 2; // 跳過表頭與分隔線
+          i += 2;
           const tbody = document.createElement("tbody");
           while (i < lines.length && lines[i].trim().startsWith("|")) {
             const cells = parseRow(lines[i]);
@@ -4297,13 +4238,40 @@
           continue;
         }
 
-        // 標題 ## / ###
+        // 標題 ## / ###（若是 Day N 標題，右側自動置右附上「Google Maps 開啟 Day N 路線 ↗」按鈕）
         const hMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
         if (hMatch) {
           const level = hMatch[1].length;
-          const h = document.createElement(level <= 2 ? "h2" : "h3");
-          appendInlineMarkdown(h, hMatch[2]);
-          article.appendChild(h);
+          const titleText = hMatch[2];
+          const dayMatch = level === 3 ? titleText.match(/Day\s*(\d+)/i) : null;
+          if (dayMatch) {
+            const dayNum = Number(dayMatch[1]);
+            const row = document.createElement("div");
+            row.className = "day-heading-row";
+
+            const h = document.createElement("h3");
+            appendInlineMarkdown(h, titleText);
+            row.appendChild(h);
+
+            const dayRoute = routesByDay.get(dayNum);
+            const dirUrl = dayRoute
+              ? buildGoogleMapsDirUrl(dayRoute)
+              : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${state.country} ${state.stops[0]?.city || ""} 景點`)}`;
+            if (isSafeHttpUrl(dirUrl)) {
+              const a = document.createElement("a");
+              a.className = "day-gmap-btn";
+              a.href = dirUrl;
+              a.target = "_blank";
+              a.rel = "noopener noreferrer";
+              a.textContent = `Google Maps 開啟 Day ${dayNum} 路線 ↗`;
+              row.appendChild(a);
+            }
+            article.appendChild(row);
+          } else {
+            const h = document.createElement(level <= 2 ? "h2" : "h3");
+            appendInlineMarkdown(h, titleText);
+            article.appendChild(h);
+          }
           i++;
           continue;
         }
@@ -4385,279 +4353,7 @@
       }
 
       if (typeof nar.markdown === "string" && nar.markdown.trim()) {
-        renderMarkdownToDom(body, nar.markdown);
-      }
-    }
-
-    function getDayColor(dayNum) {
-      return DAY_ROUTE_COLORS[(Math.max(1, Number(dayNum) || 1) - 1) % DAY_ROUTE_COLORS.length];
-    }
-
-    function buildGoogleMapsDirUrl(dayRoute) {
-      const pts = (dayRoute.places || []).map((p) => `${p.lat},${p.lng}`);
-      if (pts.length === 0) return "";
-      if (pts.length === 1) {
-        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pts[0])}`;
-      }
-      const origin = encodeURIComponent(pts[0]);
-      const dest = encodeURIComponent(pts[pts.length - 1]);
-      const mid = pts.slice(1, -1).map(encodeURIComponent).join("|");
-      return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}${mid ? `&waypoints=${mid}` : ""}&travelmode=transit`;
-    }
-
-    function loadGoogleMapsSdk(apiKey) {
-      if (window.google && window.google.maps) return Promise.resolve(window.google.maps);
-      if (gmapsLoadPromise) return gmapsLoadPromise;
-      gmapsLoadPromise = new Promise((resolve, reject) => {
-        const s = document.createElement("script");
-        s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}`;
-        s.async = true;
-        s.onload = () => (window.google && window.google.maps ? resolve(window.google.maps) : reject(new Error("GMaps unavailable")));
-        s.onerror = () => reject(new Error("GMaps load failed"));
-        document.head.appendChild(s);
-      });
-      return gmapsLoadPromise;
-    }
-
-    function buildPopupNode(dayNum, idx, place, color) {
-      const wrap = document.createElement("div");
-      wrap.style.fontFamily = "inherit";
-      wrap.style.fontSize = "12.5px";
-      wrap.style.lineHeight = "1.5";
-      wrap.style.minWidth = "150px";
-
-      const badge = document.createElement("div");
-      badge.style.fontWeight = "700";
-      badge.style.color = color;
-      badge.textContent = `Day ${dayNum}・第 ${idx + 1} 站${place.slot ? `（${place.slot}）` : ""}`;
-
-      const title = document.createElement("div");
-      title.style.fontWeight = "700";
-      title.style.marginTop = "2px";
-      title.textContent = place.local_name ? `${place.name}（${place.local_name}）` : place.name;
-
-      wrap.append(badge, title);
-
-      if (isSafeHttpUrl(place.map_url)) {
-        const link = document.createElement("a");
-        link.href = place.map_url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = "在 Google Maps 開啟 ↗";
-        link.style.display = "inline-block";
-        link.style.marginTop = "4px";
-        link.style.color = "#1E4335";
-        link.style.fontWeight = "600";
-        wrap.appendChild(link);
-      }
-      return wrap;
-    }
-
-    function drawWithLeaflet(routes) {
-      const canvas = document.getElementById("routeMapCanvas");
-      if (!window.L) return;
-      if (!leafletMap) {
-        leafletMap = window.L.map(canvas, { scrollWheelZoom: false });
-        window.L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-          attribution: "&copy; OpenStreetMap &copy; CARTO",
-          maxZoom: 18,
-        }).addTo(leafletMap);
-        leafletLayerGroup = window.L.layerGroup().addTo(leafletMap);
-      }
-      leafletLayerGroup.clearLayers();
-      const allCoords = [];
-
-      for (const dayRoute of routes) {
-        if (selectedMapDay !== "all" && Number(selectedMapDay) !== Number(dayRoute.day)) continue;
-        const color = getDayColor(dayRoute.day);
-        const latlngs = [];
-
-        (dayRoute.places || []).forEach((pl, idx) => {
-          const pt = [pl.lat, pl.lng];
-          latlngs.push(pt);
-          allCoords.push(pt);
-
-          const marker = window.L.circleMarker(pt, {
-            radius: 10,
-            fillColor: color,
-            color: "#ffffff",
-            weight: 2.5,
-            opacity: 1,
-            fillOpacity: 0.95,
-          });
-          marker.bindTooltip(`D${dayRoute.day}-${idx + 1} ${pl.name}`, { direction: "top", offset: [0, -8] });
-          marker.bindPopup(buildPopupNode(dayRoute.day, idx, pl, color));
-          marker.addTo(leafletLayerGroup);
-        });
-
-        if (latlngs.length >= 2) {
-          window.L.polyline(latlngs, {
-            color,
-            weight: 4,
-            opacity: 0.85,
-            dashArray: dayRoute.day % 2 === 0 ? "8 6" : null,
-          }).addTo(leafletLayerGroup);
-        }
-      }
-
-      setTimeout(() => {
-        leafletMap.invalidateSize();
-        if (allCoords.length >= 2) {
-          leafletMap.fitBounds(window.L.latLngBounds(allCoords), { padding: [28, 28], maxZoom: 15 });
-        } else if (allCoords.length === 1) {
-          leafletMap.setView(allCoords[0], 13);
-        }
-      }, 60);
-    }
-
-    async function drawWithGoogleMaps(routes, browserKey) {
-      const gmaps = await loadGoogleMapsSdk(browserKey);
-      const canvas = document.getElementById("routeMapCanvas");
-      if (!gmapsInstance) {
-        gmapsInstance = new gmaps.Map(canvas, { zoom: 12, center: { lat: 35.6812, lng: 139.7671 }, mapTypeControl: false });
-      }
-      for (const ov of gmapsOverlays) ov.setMap(null);
-      gmapsOverlays = [];
-
-      const bounds = new gmaps.LatLngBounds();
-      const infoWin = new gmaps.InfoWindow();
-      let pointCount = 0;
-
-      for (const dayRoute of routes) {
-        if (selectedMapDay !== "all" && Number(selectedMapDay) !== Number(dayRoute.day)) continue;
-        const color = getDayColor(dayRoute.day);
-        const path = [];
-
-        (dayRoute.places || []).forEach((pl, idx) => {
-          const pos = { lat: pl.lat, lng: pl.lng };
-          path.push(pos);
-          bounds.extend(pos);
-          pointCount++;
-
-          const marker = new gmaps.Marker({
-            position: pos,
-            map: gmapsInstance,
-            label: { text: `${dayRoute.day}-${idx + 1}`, color: "#ffffff", fontSize: "10px", fontWeight: "700" },
-            icon: {
-              path: gmaps.SymbolPath.CIRCLE,
-              scale: 13,
-              fillColor: color,
-              fillOpacity: 0.95,
-              strokeColor: "#ffffff",
-              strokeWeight: 2,
-            },
-            title: `Day ${dayRoute.day} ${pl.name}`,
-          });
-          marker.addListener("click", () => {
-            infoWin.setContent(buildPopupNode(dayRoute.day, idx, pl, color));
-            infoWin.open(gmapsInstance, marker);
-          });
-          gmapsOverlays.push(marker);
-        });
-
-        if (path.length >= 2) {
-          const poly = new gmaps.Polyline({
-            path,
-            geodesic: true,
-            strokeColor: color,
-            strokeOpacity: 0.88,
-            strokeWeight: 4,
-            map: gmapsInstance,
-          });
-          gmapsOverlays.push(poly);
-        }
-      }
-
-      if (pointCount >= 2) gmapsInstance.fitBounds(bounds, 36);
-      else if (pointCount === 1) {
-        gmapsInstance.setCenter(bounds.getCenter());
-        gmapsInstance.setZoom(14);
-      }
-    }
-
-    function renderRouteMapCard() {
-      const card = document.getElementById("routeMapCard");
-      const legendRow = document.getElementById("mapLegendRow");
-      const dirRow = document.getElementById("gmapDirRow");
-      const engineBadge = document.getElementById("mapEngineBadge");
-      const routes = state.lastNarrative?.map_routes;
-
-      if (!state.lastPlanResponse || !Array.isArray(routes) || routes.length === 0) {
-        card.classList.add("hidden");
-        return;
-      }
-
-      card.classList.remove("hidden");
-
-      if (selectedMapDay !== "all" && !routes.some((r) => Number(r.day) === Number(selectedMapDay))) {
-        selectedMapDay = "all";
-      }
-
-      // 圖例與天數篩選膠囊
-      legendRow.replaceChildren();
-      const allBtn = document.createElement("button");
-      allBtn.type = "button";
-      allBtn.className = `map-day-chip ${selectedMapDay === "all" ? "active" : ""}`;
-      allBtn.textContent = `全部 ${routes.length} 天路線`;
-      allBtn.onclick = () => {
-        selectedMapDay = "all";
-        lastRenderedMapSig = "";
-        renderRouteMapCard();
-      };
-      legendRow.appendChild(allBtn);
-
-      for (const r of routes) {
-        const color = getDayColor(r.day);
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = `map-day-chip ${Number(selectedMapDay) === Number(r.day) ? "active" : ""}`;
-        const dot = document.createElement("span");
-        dot.className = "map-color-dot";
-        dot.style.background = color;
-        const txt = document.createElement("span");
-        txt.textContent = `Day ${r.day}${r.city ? `・${r.city}` : ""}`;
-        btn.append(dot, txt);
-        btn.onclick = () => {
-          selectedMapDay = Number(r.day);
-          lastRenderedMapSig = "";
-          renderRouteMapCard();
-        };
-        legendRow.appendChild(btn);
-      }
-
-      // 每日一鍵開啟 Google Maps 導航路線連結
-      dirRow.replaceChildren();
-      for (const r of routes) {
-        const url = buildGoogleMapsDirUrl(r);
-        if (!isSafeHttpUrl(url)) continue;
-        const a = document.createElement("a");
-        a.className = "gmap-dir-link";
-        a.href = url;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        const dot = document.createElement("span");
-        dot.className = "map-color-dot";
-        dot.style.background = getDayColor(r.day);
-        const lbl = document.createElement("span");
-        lbl.textContent = `Google Maps 開啟 Day ${r.day} 路線 ↗`;
-        a.append(dot, lbl);
-        dirRow.appendChild(a);
-      }
-
-      const sig = JSON.stringify([selectedMapDay, routes.map((r) => [r.day, r.places.length, r.places[0]?.lat])]);
-      if (sig === lastRenderedMapSig) return;
-      lastRenderedMapSig = sig;
-
-      const browserKey = document.querySelector('meta[name="gmaps-browser-key"]')?.getAttribute("content") || "";
-      if (browserKey) {
-        engineBadge.textContent = "Google Maps 分色路線";
-        drawWithGoogleMaps(routes, browserKey).catch(() => {
-          engineBadge.textContent = "互動分色路線地圖";
-          drawWithLeaflet(routes);
-        });
-      } else {
-        engineBadge.textContent = "互動分色路線地圖";
-        drawWithLeaflet(routes);
+        renderMarkdownToDom(body, nar.markdown, nar.map_routes || []);
       }
     }
 
@@ -4666,7 +4362,6 @@
       renderSidebar();
       renderRecommendations();
       renderTierSection();
-      renderRouteMapCard();
       renderNarrativeCard();
       renderPlanDetails();
       applyTaiwanModeVisibility();
