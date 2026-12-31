@@ -1565,10 +1565,9 @@
     <form id="authForm" class="auth-card">
       <div class="dossier-kicker">ROUTE STUDIO · ACCESS</div>
       <h2 class="editorial-h2" style="margin: 0;">請輸入存取密碼</h2>
-      <p class="muted" style="margin: 0;">輸入您在 Render 設定的存取密碼即可解鎖多城市行程規劃與 Gemini AI 詳解。</p>
       <input id="authPasswordInput" type="password" autocomplete="current-password" placeholder="請輸入存取密碼" required />
       <div id="authErrorMsg" class="auth-error"></div>
-      <button id="authSubmitBtn" class="btn-primary" type="submit" style="width: 100%;">進入 Route Studio</button>
+      <button id="authSubmitBtn" class="btn-primary" type="submit" style="width: 100%;">進入行程規劃</button>
     </form>
   </div>
 
@@ -2470,7 +2469,7 @@
           if (!resp.ok || !data.authenticated) {
             errEl.textContent = data.error || "密碼錯誤，請再試一次。";
             btnEl.disabled = false;
-            btnEl.textContent = "進入 Route Studio";
+            btnEl.textContent = "進入行程規劃";
             return;
           }
           if (data.csrf_token) {
@@ -2482,7 +2481,7 @@
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
-          btnEl.textContent = "進入 Route Studio";
+          btnEl.textContent = "進入行程規劃";
         }
       });
     }
@@ -2523,7 +2522,7 @@
           if (!resp.ok || !data.authenticated) {
             errEl.textContent = data.error || "密碼錯誤，請再試一次。";
             btnEl.disabled = false;
-            btnEl.textContent = "進入 Route Studio";
+            btnEl.textContent = "進入行程規劃";
             return;
           }
           if (data.csrf_token) {
@@ -2535,7 +2534,7 @@
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
-          btnEl.textContent = "進入 Route Studio";
+          btnEl.textContent = "進入行程規劃";
         }
       });
     }
@@ -4139,7 +4138,7 @@
           if (!resp.ok || !data.authenticated) {
             errEl.textContent = data.error || "密碼錯誤，請再試一次。";
             btnEl.disabled = false;
-            btnEl.textContent = "進入 Route Studio";
+            btnEl.textContent = "進入行程規劃";
             return;
           }
           if (data.csrf_token) {
@@ -4151,7 +4150,7 @@
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
-          btnEl.textContent = "進入 Route Studio";
+          btnEl.textContent = "進入行程規劃";
         }
       });
     }
@@ -4188,7 +4187,7 @@
           if (!resp.ok || !data.authenticated) {
             errEl.textContent = data.error || "密碼錯誤，請再試一次。";
             btnEl.disabled = false;
-            btnEl.textContent = "進入 Route Studio";
+            btnEl.textContent = "進入行程規劃";
             return;
           }
           if (data.csrf_token) {
@@ -4200,7 +4199,7 @@
         } catch {
           errEl.textContent = "連線失敗，請稍後再試。";
           btnEl.disabled = false;
-          btnEl.textContent = "進入 Route Studio";
+          btnEl.textContent = "進入行程規劃";
         }
       });
     }
