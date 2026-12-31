@@ -2225,7 +2225,6 @@
             <span id="tierSummaryPill" class="status-pill">請先勾選任一預算版本</span>
           </div>
 
-          <div id="metricsRow" class="metrics-row hidden"></div>
           <div id="tierGrid" class="tier-grid" role="radiogroup" aria-label="勾選預算版本"></div>
         </section>
 
@@ -4167,34 +4166,7 @@
     function renderTierSection() {
       const cfg = getCountryConfig(state.country);
       const data = state.lastPlanResponse;
-      const metricsRow = document.getElementById("metricsRow");
       const tierGrid = document.getElementById("tierGrid");
-
-      if (data && data.health_summary) {
-        metricsRow.classList.remove("hidden");
-        metricsRow.replaceChildren();
-        const h = data.health_summary;
-        const boxes = [
-          { label: "行程健檢評等", val: `${h.grade || "-"}（${h.score ?? "-"} 分）` },
-          { label: "雨備覆蓋率", val: `${Math.round((Number(h.rain_ready_coverage) || 0) * 100)}%` },
-          { label: "待確認營業時間", val: `${h.unverified_hours_count ?? 0} 處` },
-          { label: "排程衝突數", val: `${h.conflict_count ?? 0} 項` },
-        ];
-        for (const b of boxes) {
-          const box = document.createElement("div");
-          box.className = "metric-box";
-          const l = document.createElement("div");
-          l.className = "metric-label";
-          l.textContent = b.label;
-          const v = document.createElement("div");
-          v.className = "metric-val";
-          v.textContent = b.val;
-          box.append(l, v);
-          metricsRow.appendChild(box);
-        }
-      } else {
-        metricsRow.classList.add("hidden");
-      }
 
       tierGrid.replaceChildren();
       for (const tierKey of ["budget", "standard", "luxury"]) {
