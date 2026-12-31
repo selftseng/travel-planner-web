@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
-  <title>Route Studio｜精品旅遊動線與多城市行程規劃</title>
+  <title>旅遊行程規劃師</title>
   <script defer src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js" crossorigin="anonymous"></script>
   <style>
     /* 對齊 Travel Planner（Voyage AI）精品旅遊雜誌編輯風設計代幣 */
@@ -2057,24 +2057,18 @@
     <div class="brand-group">
       <div class="brand-mark" aria-hidden="true">旅</div>
       <div class="brand-text">
-        <h1 class="brand-title">Route Studio｜多城市行程動線規劃師</h1>
-        <span class="brand-sub">獨立沙盒版 · 先定國家、城市天數與預算節奏，再銜接機票與住宿</span>
+        <h1 class="brand-title">旅遊行程規劃師</h1>
+        <span class="brand-sub">先定國家、城市天數與預算節奏，一鍵產生完整行程</span>
       </div>
     </div>
     <div class="header-actions">
       {% if show_travel_planner_link %}
       <a class="nav-btn" href="/" style="text-decoration:none;" title="前往 Travel Planner 機票與住宿比價頁">Travel Planner 機票／住宿</a>
       {% endif %}
-      <button id="btnResetDraft" class="nav-btn" type="button">重設草稿</button>
+      <button id="btnResetDraft" class="nav-btn" type="button">重新評估</button>
       <button id="btnThemeToggle" class="nav-btn" type="button" aria-label="切換深淺主題">深色模式</button>
     </div>
   </header>
-
-  <nav class="mobile-jump-bar" aria-label="行動版快速跳轉">
-    <button class="mobile-jump-btn" type="button" data-jump="#sidebarSection">1. 國家與天數</button>
-    <button class="mobile-jump-btn" type="button" data-jump="#picksSection">2. 美食餐飲</button>
-    <button class="mobile-jump-btn" type="button" data-jump="#editionsSection">3. 版本與行程</button>
-  </nav>
 
   <div class="workspace">
     <!-- 左側：旅程條件與多城市設定 Dossier -->
@@ -2970,15 +2964,7 @@
         ...(options.markStale ? { planIsStale: true } : {}),
       };
       scheduleSave(state);
-      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sel = btn.getAttribute("data-jump");
-        const target = sel ? document.querySelector(sel) : null;
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-
-    const authOverlay = document.getElementById("authOverlay");
+      const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -3027,15 +3013,7 @@
       const next = studioReducer(state, action);
       state = { ...state, ...next };
       scheduleSave(state);
-      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sel = btn.getAttribute("data-jump");
-        const target = sel ? document.querySelector(sel) : null;
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-
-    const authOverlay = document.getElementById("authOverlay");
+      const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -4945,15 +4923,7 @@
       clearTimeout(saveTimer);
       try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* 忽略 */ }
       state = makeDefaultState("日本");
-      document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sel = btn.getAttribute("data-jump");
-        const target = sel ? document.querySelector(sel) : null;
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
-
-    const authOverlay = document.getElementById("authOverlay");
+      const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
     if (authForm) {
       authForm.addEventListener("submit", async (e) => {
@@ -4997,14 +4967,6 @@
       fetchDiscoverPicks(false);
     }
     };
-
-    document.querySelectorAll(".mobile-jump-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const sel = btn.getAttribute("data-jump");
-        const target = sel ? document.querySelector(sel) : null;
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      });
-    });
 
     const authOverlay = document.getElementById("authOverlay");
     const authForm = document.getElementById("authForm");
