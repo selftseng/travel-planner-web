@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import os
 from pathlib import Path
 import threading
 import time
@@ -17,10 +18,10 @@ BASE_DIR = Path(__file__).resolve().parent
 
 STUDIO_CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; "
-    "connect-src 'self'; "
+    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://maps.googleapis.com https://maps.gstatic.com; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; "
+    "img-src 'self' data: https://*.basemaps.cartocdn.com https://tile.openstreetmap.org https://maps.googleapis.com https://maps.gstatic.com https://*.ggpht.com; "
+    "connect-src 'self' https://maps.googleapis.com; "
     "frame-ancestors 'self'; "
     "base-uri 'self'; "
     "form-action 'self'"
@@ -81,6 +82,7 @@ def create_studio_blueprint(
                 "route-studio.html",
                 csrf_token=csrf_token,
                 show_travel_planner_link=show_travel_planner_link,
+                google_maps_browser_key=os.environ.get("GOOGLE_MAPS_BROWSER_KEY", "").strip(),
             )
         )
         resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
