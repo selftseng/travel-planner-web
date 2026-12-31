@@ -1,0 +1,4015 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="csrf-token" content="{{ csrf_token|default('') }}" />
+  <title>Route Studio｜精品旅遊動線與多城市行程規劃</title>
+  <style>
+    /* 對齊 Travel Planner（Voyage AI）精品旅遊雜誌編輯風設計代幣 */
+    :root {
+      --bg: #F8F5EE;
+      --surface: #FFFFFF;
+      --surface-warm: #F3EFE6;
+      --surface-tint: #FAF8F3;
+      --surface-glass: rgba(248, 245, 238, 0.94);
+      --border: #E5DEC9;
+      --border-strong: #D4CBB3;
+      --ink: #1D2A23;
+      --ink-muted: #55635B;
+      --ink-subtle: #7B877F;
+      --brand: #1E4335;
+      --brand-hover: #153127;
+      --brand-ink: #F8F5EE;
+      --brand-soft: rgba(30, 67, 53, 0.08);
+      --accent: #B85D3B;
+      --accent-soft: rgba(184, 93, 59, 0.10);
+      --gold: #A67C37;
+      --gold-soft: rgba(166, 124, 55, 0.12);
+      --danger: #B91C1C;
+      --danger-soft: #FEF2F2;
+      --shadow-card: 0 12px 36px rgba(29, 42, 35, 0.06);
+      --shadow-sm: 0 2px 8px rgba(29, 42, 35, 0.04);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #111714;
+      --surface: #18211C;
+      --surface-warm: #1F2A24;
+      --surface-tint: #151D19;
+      --surface-glass: rgba(17, 23, 20, 0.92);
+      --border: #2A3730;
+      --border-strong: #394A40;
+      --ink: #F3EFE6;
+      --ink-muted: #B6C2BA;
+      --ink-subtle: #88968D;
+      --brand: #7BB69B;
+      --brand-hover: #96CCB3;
+      --brand-ink: #0F1A15;
+      --brand-soft: rgba(123, 182, 155, 0.14);
+      --accent: #E08A68;
+      --accent-soft: rgba(224, 138, 104, 0.15);
+      --gold: #D4AF6A;
+      --gold-soft: rgba(212, 175, 106, 0.14);
+      --danger: #F87171;
+      --danger-soft: rgba(248, 113, 113, 0.14);
+      --shadow-card: 0 14px 36px rgba(0, 0, 0, 0.34);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+    }
+
+    body {
+      font-family: "Plus Jakarta Sans", "Noto Sans TC", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* 頂部雜誌風導覽列 */
+    header.topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--brand);
+      color: var(--brand-ink);
+      display: grid;
+      place-items: center;
+      font-family: "Noto Serif TC", serif;
+      font-weight: 700;
+      font-size: 15px;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .brand-title {
+      margin: 0;
+      font-family: "Noto Serif TC", serif;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--ink);
+    }
+
+    .brand-sub {
+      font-size: 11.5px;
+      color: var(--ink-subtle);
+      letter-spacing: 0.03em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* 徽章與膠囊 */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-warm);
+      color: var(--ink-muted);
+    }
+
+    .status-pill.stale {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: rgba(184, 93, 59, 0.35);
+    }
+
+    .status-pill.fresh {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border-color: rgba(30, 67, 53, 0.28);
+    }
+
+    /* 按鈕樣式 */
+    button {
+      font: inherit;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s, transform 0.08s;
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--brand);
+      color: var(--brand-ink);
+      border: 1px solid var(--brand);
+      padding: 8px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--brand-hover);
+      border-color: var(--brand-hover);
+    }
+
+    .nav-btn {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .nav-btn:hover:not(:disabled) {
+      background: var(--surface-warm);
+    }
+
+    .btn-soft {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border: 1px solid rgba(30, 67, 53, 0.22);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-soft:hover:not(:disabled) {
+      background: rgba(30, 67, 53, 0.14);
+    }
+
+    .btn-accent {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(184, 93, 59, 0.3);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-accent:hover:not(:disabled) {
+      background: rgba(184, 93, 59, 0.18);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink-muted);
+      border: 1px solid transparent;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--surface-warm);
+      color: var(--ink);
+    }
+
+    .btn-danger-ghost {
+      background: transparent;
+      color: var(--danger);
+      border: 1px solid transparent;
+      padding: 4px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .btn-danger-ghost:hover:not(:disabled) {
+      background: var(--danger-soft);
+    }
+
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    input, select {
+      font: inherit;
+      font-size: 13px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+    }
+
+    input:focus, select:focus {
+      border-color: var(--brand);
+    }
+
+    /* 按鈕寬度與對齊微調 */
+    .sidebar-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .sidebar-btn-row button {
+      width: 100%;
+      justify-content: center;
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .custom-add-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 76px auto;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .one-click-plan-card {
+      background: linear-gradient(135deg, var(--surface) 0%, var(--surface-warm) 100%);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 18px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .one-click-plan-btn {
+      min-width: 190px;
+      padding: 11px 22px;
+      font-size: 14px;
+    }
+
+    /* 主雙欄工作區：左側條件設定 Dossier + 右側雜誌預覽主區 */
+    .workspace {
+      max-width: 1420px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 400px minmax(0, 1fr);
+      min-height: calc(100vh - 61px);
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* 左側條件設定欄（參考 Travel Planner .sidebar） */
+    .sidebar {
+      background: var(--surface-tint);
+      border-right: 1px solid var(--border);
+      padding: 18px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: calc(100vh - 61px);
+    }
+
+    @media (max-width: 1024px) {
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        min-height: auto;
+      }
+    }
+
+    .dossier-kicker {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: var(--gold);
+      margin-bottom: 2px;
+    }
+
+    .sidebar-head h2 {
+      margin: 0;
+      font-family: "Noto Serif TC", serif;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .sidebar-note {
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.45;
+    }
+
+    .form-section-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--ink-subtle);
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .field label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+
+    /* 國家與城市快捷膠囊 */
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink-muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .chip:hover {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: var(--brand-soft);
+    }
+
+    .chip.active {
+      background: var(--brand);
+      color: var(--brand-ink);
+      border-color: var(--brand);
+    }
+
+    /* 旅遊總天數拉桿與手動切換 */
+    .days-header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .days-value-badge {
+      font-family: "Noto Serif TC", serif;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--brand);
+    }
+
+    .range-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px 6px;
+    }
+
+    .range-wrap input[type="range"] {
+      width: 100%;
+      padding: 0;
+      margin: 0;
+      border: none;
+      background: transparent;
+      accent-color: var(--brand);
+      cursor: pointer;
+    }
+
+    .range-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--ink-subtle);
+      user-select: none;
+    }
+
+    /* 天數調整 Stepper */
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .stepper button {
+      border: 0;
+      border-radius: 0;
+      background: var(--surface-warm);
+      color: var(--ink);
+      padding: 6px 10px;
+      font-weight: 700;
+    }
+
+    .stepper button:hover:not(:disabled) {
+      background: var(--border);
+    }
+
+    .stepper input {
+      border: 0;
+      border-radius: 0;
+      width: 58px;
+      text-align: center;
+      padding: 6px 2px;
+      font-weight: 600;
+    }
+
+    /* 天數平衡摘要條（參考 Travel Planner .budget-preview） */
+    .balance-card {
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12px;
+      color: var(--ink-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .balance-card.warn {
+      background: var(--accent-soft);
+      border-color: rgba(184, 93, 59, 0.35);
+      color: var(--accent);
+    }
+
+    .balance-card strong {
+      color: var(--brand);
+    }
+
+    .balance-card.warn strong {
+      color: var(--accent);
+    }
+
+    /* 城市站點清單 */
+    .stop-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .stop-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stop-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+
+    .stop-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-size: 11.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .stop-city-input {
+      flex: 1;
+      min-width: 96px;
+      font-weight: 600;
+      padding: 6px 9px;
+    }
+
+    .lock-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .lock-label input {
+      accent-color: var(--brand);
+      margin: 0;
+    }
+
+    /* 必去景點清單 */
+    .candidate-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .candidate-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .candidate-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .candidate-name-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .mini-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--surface-warm);
+      color: var(--ink-muted);
+      border: 1px solid var(--border);
+    }
+
+    .mini-tag.city {
+      background: var(--brand-soft);
+      color: var(--brand);
+      border-color: transparent;
+    }
+
+    .mini-tag.food {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: transparent;
+    }
+
+    .pin-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .pin-grid input {
+      grid-column: 1 / -1;
+      font-size: 12px;
+      padding: 5px 8px;
+    }
+
+    /* 右側雜誌編輯預覽主舞台 */
+    .stage {
+      padding: 24px 32px 48px;
+      min-width: 0;
+    }
+
+    @media (max-width: 768px) {
+      .stage {
+        padding: 16px 14px 36px;
+      }
+    }
+
+    .stage-stream {
+      max-width: 900px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* 雜誌卡片（參考 Travel Planner .msg.bot） */
+    .editorial-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 22px 26px;
+      box-shadow: var(--shadow-card);
+    }
+
+    @media (max-width: 640px) {
+      .editorial-card {
+        padding: 16px 16px;
+      }
+    }
+
+    .card-meta-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--gold);
+    }
+
+    .editorial-h2 {
+      margin: 2px 0 0;
+      font-family: "Noto Serif TC", serif;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .editorial-h3 {
+      margin: 0;
+      font-family: "Noto Serif TC", serif;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .muted {
+      color: var(--ink-subtle);
+      font-size: 12.5px;
+    }
+
+    /* 提示條 */
+    .notice-bar {
+      padding: 11px 14px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      border: 1px solid var(--border);
+      background: var(--surface-warm);
+      color: var(--ink);
+    }
+
+    .notice-bar.stale {
+      background: var(--accent-soft);
+      border-color: rgba(184, 93, 59, 0.35);
+      color: var(--accent);
+    }
+
+    .notice-bar.error {
+      background: var(--danger-soft);
+      border-color: rgba(185, 28, 28, 0.3);
+      color: var(--danger);
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .warning-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .warning-chip {
+      font-size: 12px;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--accent-soft);
+      border-left: 3px solid var(--accent);
+      color: var(--ink);
+    }
+
+    .warning-chip.info {
+      background: var(--brand-soft);
+      border-left-color: var(--brand);
+    }
+
+    /* 搜尋視角切換與 Locale Profile 提示列 */
+    .perspective-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+
+    .seg-toggle {
+      display: inline-flex;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .seg-btn.active {
+      background: var(--brand);
+      color: var(--brand-ink);
+    }
+
+    .local-name-sub {
+      font-size: 11.5px;
+      color: var(--ink-subtle);
+      font-weight: 500;
+    }
+
+    /* 精選景點與美食推薦牆 */
+    .rec-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .rec-card {
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      justify-content: space-between;
+    }
+
+    .rec-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .rec-desc {
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    .rec-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+    }
+
+    /* 三預算版本比較卡片 */
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .tier-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .tier-card {
+      text-align: left;
+      background: var(--surface-tint);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      color: var(--ink);
+    }
+
+    .tier-card:hover {
+      border-color: var(--brand);
+      background: var(--surface);
+    }
+
+    .tier-card.active {
+      border-color: var(--brand);
+      background: var(--brand-soft);
+      box-shadow: 0 6px 18px rgba(30, 67, 53, 0.1);
+    }
+
+    .tier-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tier-check-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .tier-checkbox {
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      accent-color: var(--brand);
+      pointer-events: none;
+      flex-shrink: 0;
+    }
+
+    .tier-name {
+      font-family: "Noto Serif TC", serif;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--brand);
+    }
+
+    .tier-price {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+    }
+
+    .tier-meta {
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.5;
+    }
+
+    /* 健檢指標列 */
+    .metrics-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    @media (max-width: 640px) {
+      .metrics-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .metric-box {
+      background: var(--surface-tint);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--ink-subtle);
+      font-weight: 600;
+    }
+
+    .metric-val {
+      font-family: "Noto Serif TC", serif;
+      font-size: 20px;
+      font-weight: 700;
+      margin-top: 2px;
+      color: var(--ink);
+    }
+
+    /* 跨城交通與行李建議 */
+    .leg-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .leg-card {
+      background: var(--surface-warm);
+      border-left: 3px solid var(--gold);
+      border-radius: 0 10px 10px 0;
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .leg-head {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .leg-detail {
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    /* 每日行程時間軸 */
+    .day-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .day-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    .day-header {
+      background: var(--surface-warm);
+      border-bottom: 1px solid var(--border);
+      padding: 11px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .day-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .day-badge {
+      background: var(--brand);
+      color: var(--brand-ink);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+
+    .day-city {
+      font-family: "Noto Serif TC", serif;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .day-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .slot-row {
+      display: grid;
+      grid-template-columns: 76px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+
+    @media (max-width: 540px) {
+      .slot-row {
+        grid-template-columns: 1fr;
+        gap: 4px;
+      }
+    }
+
+    .slot-label {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold);
+      padding-top: 6px;
+    }
+
+    .slot-items {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .act-card {
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--brand);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      background: var(--surface-tint);
+    }
+
+    .act-card.is-food {
+      border-left-color: var(--accent);
+    }
+
+    .act-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .act-name {
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .act-sub {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .rain-note {
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--brand-soft);
+      font-size: 12px;
+      color: var(--brand);
+    }
+
+    /* 簡易行程表與 AI 詳細文字導覽卡片 */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border-top: 1.5px solid var(--ink);
+      border-bottom: 1px solid var(--border-strong);
+      margin-bottom: 16px;
+    }
+
+    .summary-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      min-width: 640px;
+    }
+
+    .summary-table th {
+      text-align: left;
+      padding: 9px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-subtle);
+      background: var(--surface-tint);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    .summary-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--ink);
+    }
+
+    .summary-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .guide-day-card {
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      background: var(--surface-tint);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .guide-narrative {
+      font-size: 14px;
+      line-height: 1.75;
+      color: var(--ink);
+      margin: 0;
+    }
+
+    .guide-transit-box {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--surface-warm);
+      border-left: 3px solid var(--gold);
+      font-size: 13px;
+      color: var(--ink);
+    }
+
+    .guide-tips-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--ink-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .place-contact-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .place-contact-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12.5px;
+    }
+
+    .place-links-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 4px;
+    }
+
+    .place-link {
+      color: var(--brand);
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      font-size: 12px;
+    }
+
+    .place-link:hover {
+      color: var(--accent);
+    }
+
+    /* 銜接下一步：機票與住宿預備摘要（呼應主專案架構願景） */
+    .handoff-box {
+      background: var(--surface-warm);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .handoff-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    .handoff-table th {
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      color: var(--ink-subtle);
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .handoff-table td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .handoff-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    details.raw-json {
+      margin-top: 12px;
+    }
+
+    details.raw-json summary {
+      cursor: pointer;
+      font-size: 12px;
+      color: var(--ink-subtle);
+      font-weight: 600;
+    }
+
+    pre.json-pre {
+      margin: 8px 0 0;
+      background: #141c18;
+      color: #e8efe9;
+      padding: 12px;
+      border-radius: 10px;
+      overflow: auto;
+      max-height: 320px;
+      font-size: 12px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">旅</div>
+      <div class="brand-text">
+        <h1 class="brand-title">Route Studio｜多城市行程動線規劃師</h1>
+        <span class="brand-sub">獨立沙盒版 · 先定國家、城市天數與預算節奏，再銜接機票與住宿</span>
+      </div>
+    </div>
+    <div class="header-actions">
+      {% if show_travel_planner_link %}
+      <a class="nav-btn" href="/" style="text-decoration:none;" title="前往 Travel Planner 機票與住宿比價頁">Travel Planner 機票／住宿</a>
+      {% endif %}
+      <span id="staleBadge" class="status-pill stale">尚未產生行程</span>
+      <button id="btnPlan" class="btn-primary" type="button">產生三版本行程</button>
+      <button id="btnResetDraft" class="nav-btn" type="button">重設草稿</button>
+      <button id="btnThemeToggle" class="nav-btn" type="button" aria-label="切換深淺主題">深色模式</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- 左側：旅程條件與多城市設定 Dossier -->
+    <aside class="sidebar" aria-label="旅程設定面板">
+      <div class="sidebar-head">
+        <div class="dossier-kicker">ROUTE DOSSIER · V1.1</div>
+        <h2>旅程條件與城市分配</h2>
+        <p class="sidebar-note">選擇國家與城市、微調各城停留天數，系統將即時產生小資／標準／豪華三種節奏行程與交通建議。</p>
+      </div>
+
+      <div class="form-section-label">
+        <span>1. 目的地國家與總天數</span>
+        <span id="countryLocaleBadge" class="muted">JP</span>
+      </div>
+
+      <div id="countryChips" class="chip-row" role="group" aria-label="選擇國家"></div>
+
+      <div class="form-grid">
+        <div class="field" style="grid-column: 1 / -1;">
+          <div class="days-header-row">
+            <label for="totalDaysRange">
+              旅遊總天數：<span id="totalDaysDisplay" class="days-value-badge">5 天</span>
+            </label>
+            <label class="lock-label" title="勾選後改為手動輸入任意完整天數（1–30 天）">
+              <input id="manualDaysToggle" type="checkbox" />
+              <span>手動調整</span>
+            </label>
+          </div>
+          <div id="totalDaysRangeWrap" class="range-wrap">
+            <input id="totalDaysRange" type="range" min="2" max="8" step="1" value="5" aria-label="旅遊總天數拉桿" />
+            <div class="range-ticks" aria-hidden="true">
+              <span>2 天</span>
+              <span>3</span>
+              <span>4</span>
+              <span>5 天</span>
+              <span>6</span>
+              <span>7</span>
+              <span>8 天</span>
+            </div>
+          </div>
+          <div id="totalDaysManualWrap" class="hidden" style="display: flex; align-items: center; gap: 8px;">
+            <input id="totalDaysInput" type="number" step="1" min="1" max="30" value="5" style="flex: 1;" aria-label="手動輸入旅遊總天數" />
+            <span class="muted">天（完整整數天，支援 1–30 天）</span>
+          </div>
+        </div>
+        <div class="field" style="grid-column: 1 / -1;">
+          <label for="transportModeSelect">主要移動方式</label>
+          <select id="transportModeSelect">
+            <option value="TRANSIT">大眾運輸（鐵路／地鐵）</option>
+            <option value="DRIVING">自駕／包車</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-section-label">
+        <span>2. 多城市站點與各城天數</span>
+        <button id="btnAutoAllocate" class="btn-soft" type="button">一鍵自動分配</button>
+      </div>
+
+      <div class="field">
+        <label>快速加入該國熱門城市</label>
+        <div id="quickCityChips" class="chip-row"></div>
+      </div>
+
+      <div id="balanceCard" class="balance-card"></div>
+      <div id="routeNoticesBox" class="warning-stack"></div>
+
+      <div id="stopList" class="stop-list"></div>
+
+      <div class="sidebar-btn-row">
+        <button id="btnAddStop" class="nav-btn btn-sm" type="button">＋ 新增城市站點</button>
+        <button id="btnApplyCountryPreset" class="nav-btn btn-sm" type="button">套用該國經典多城</button>
+      </div>
+
+      <div class="form-section-label">
+        <span>3. 個人必去與手排釘選</span>
+        <span id="candidateCountBadge" class="muted">0 項</span>
+      </div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="customCitySelect">所屬城市</label>
+          <select id="customCitySelect"></select>
+        </div>
+        <div class="field">
+          <label for="customName">景點或美食名稱</label>
+          <input id="customName" placeholder="例：築地場外市場" />
+        </div>
+      </div>
+
+      <div class="custom-add-row">
+        <select id="customCategory" aria-label="分類">
+          <option value="attraction">景點</option>
+          <option value="food">美食</option>
+          <option value="cafe">咖啡廳</option>
+          <option value="shopping">購物</option>
+        </select>
+        <input id="customHours" type="number" step="0.5" min="0.5" max="12" value="1.5" aria-label="預估小時" title="預估停留小時" />
+        <label class="lock-label">
+          <input id="customIndoor" type="checkbox" checked />
+          <span>雨備</span>
+        </label>
+      </div>
+
+      <button id="btnAddCustom" class="btn-soft" type="button" style="width: 100%;">＋ 加入必去清單</button>
+
+      <div id="warningsBox" class="warning-stack"></div>
+      <div id="candidateList" class="candidate-list"></div>
+    </aside>
+
+    <!-- 右側：雜誌編輯風預覽與建議舞台 -->
+    <main class="stage">
+      <div class="stage-stream">
+        <div id="staleBanner" class="notice-bar stale hidden">
+          <span>左側城市天數或必去清單已更新，目前預覽為上次排程結果。</span>
+          <button id="btnBannerReplan" class="btn-primary btn-sm" type="button">立即重算</button>
+        </div>
+
+        <div id="apiErrorBox" class="notice-bar error hidden"></div>
+
+        <!-- 區塊 A：依所選城市推薦的景點與美食建議 -->
+        <section class="editorial-card" aria-label="在地景點與美食建議">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">CURATED PICKS</div>
+              <h2 id="recHeading" class="editorial-h2">精選景點與美食建議</h2>
+            </div>
+            <div id="recFilterChips" class="chip-row" role="tablist" aria-label="篩選分類"></div>
+          </div>
+          <div class="perspective-bar">
+            <div>
+              <strong id="profileSourceTitle" style="color: var(--brand);">在地搜尋視角</strong>
+              <div id="profileSourceDetail" class="muted"></div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+              <div id="channelFilterChips" class="chip-row" role="group" aria-label="推薦來源篩選"></div>
+              <div class="seg-toggle" role="group" aria-label="推薦視角切換">
+                <button id="btnPerspectiveLocal" class="seg-btn active" type="button">在地人視角</button>
+                <button id="btnPerspectiveTw" class="seg-btn" type="button">台灣觀光客視角</button>
+              </div>
+            </div>
+          </div>
+          <p id="recCountHint" class="muted" style="margin: 0;">以下依您目前選擇的路線城市與視角整理必訪景點與人氣美食（最多顯示 12 項，保留原文店名供座標查詢）。</p>
+          <div id="recGrid" class="rec-grid"></div>
+        </section>
+
+        <!-- 區塊 B：三個預算版本勾選與比較 -->
+        <section class="editorial-card" aria-label="三種預算版本選擇">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">THREE BUDGET EDITIONS</div>
+              <h2 class="editorial-h2">勾選預算版本，立即產生旅遊行程建議</h2>
+            </div>
+            <span id="tierSummaryPill" class="status-pill">請先勾選任一預算版本</span>
+          </div>
+
+          <div id="metricsRow" class="metrics-row hidden"></div>
+          <div id="tierGrid" class="tier-grid" role="radiogroup" aria-label="勾選預算版本"></div>
+        </section>
+
+        <!-- 區塊 C：一鍵安排行程規劃行動列 -->
+        <section id="emptyPreviewCard" class="one-click-plan-card" aria-label="一鍵安排行程規劃">
+          <div>
+            <div class="section-kicker">ONE-CLICK ITINERARY</div>
+            <h3 id="oneClickHeading" class="editorial-h3" style="margin: 2px 0 4px;">已選定版本，隨時一鍵安排行程規劃</h3>
+            <p id="oneClickDesc" class="muted" style="margin: 0;">
+              按下右側按鈕後，將依您選擇的城市天數與預算節奏，於下方產生每日行程、跨城交通、以及銜接機票進出點與各城住宿晚數建議。
+            </p>
+          </div>
+          <button id="btnOneClickPlan" class="btn-primary one-click-plan-btn" type="button">一鍵安排行程規劃</button>
+        </section>
+
+        <!-- 區塊 C2：Gemini 低階模型產生的簡易行程表與每日詳細文字／交通／聯絡資訊 -->
+        <section id="narrativeCard" class="editorial-card hidden" aria-label="AI 簡易行程表與每日詳細安排">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">GEMINI ITINERARY BRIEF & DETAILS</div>
+              <h2 id="narrativeHeading" class="editorial-h2">簡易行程安排表與每日詳細導覽</h2>
+            </div>
+            <span id="narrativeSourceBadge" class="status-pill">載入中…</span>
+          </div>
+          <div id="narrativeBody" style="display: flex; flex-direction: column; gap: 16px;"></div>
+        </section>
+
+        <!-- 區塊 D：跨城交通與行李建議 -->
+        <section id="luggageCard" class="editorial-card hidden" aria-label="跨城交通與行李建議">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">INTERCITY TRANSIT & LUGGAGE</div>
+              <h2 class="editorial-h2">跨城交通動線與行李緩衝建議</h2>
+            </div>
+            <div id="boundaryStrip" style="display: flex; gap: 6px; flex-wrap: wrap;"></div>
+          </div>
+          <div id="luggageList" class="leg-list"></div>
+        </section>
+
+        <!-- 區塊 E：排程衝突與提醒 -->
+        <section id="conflictsCard" class="editorial-card hidden" aria-label="排程提醒">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">SCHEDULE CHECK</div>
+              <h2 class="editorial-h2">排程提醒與衝突檢查</h2>
+            </div>
+            <span id="conflictBadge" class="status-pill stale"></span>
+          </div>
+          <div id="conflictsList" class="warning-stack"></div>
+        </section>
+
+        <!-- 區塊 F：每日行程時間軸 -->
+        <section id="itineraryCard" class="editorial-card hidden" aria-label="每日行程與美食交通明細">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">DAY-BY-DAY ITINERARY</div>
+              <h2 id="activeTierHeading" class="editorial-h2">每日行程明細</h2>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span id="activeTierSub" class="muted"></span>
+              <button id="btnFillPicksAndReplan" class="btn-soft btn-sm hidden" type="button">＋ 帶入本路線精選景點美食</button>
+            </div>
+          </div>
+          <div id="dayList" class="day-list"></div>
+
+          <details class="raw-json">
+            <summary>檢視後端 API 原始回傳 JSON（除錯用）</summary>
+            <pre id="resultJson" class="json-pre"></pre>
+          </details>
+        </section>
+
+        <!-- 區塊 G：銜接機票進出點與各城住宿晚數建議（隨行程結果一同產出） -->
+        <section id="handoffCard" class="editorial-card hidden" aria-label="銜接機票與住宿規劃">
+          <div class="card-meta-bar">
+            <div>
+              <div class="section-kicker">FLIGHTS & STAYS BRIDGE</div>
+              <h2 class="editorial-h2">銜接機票進出點與各城住宿晚數建議</h2>
+            </div>
+            <button id="btnCopyBridgePrompt" class="btn-accent" type="button">複製給 Travel Planner 比價</button>
+          </div>
+          <p class="muted" style="margin: 0 0 12px;">
+            依據您目前的城市順序、停留天數與所選預算版本，自動反推最順路的機票進出機場與各城市住宿晚數分配，可直接銜接回 Travel Planner 比價機票與住宿。
+          </p>
+          <div id="handoffBox" class="handoff-box"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script type="module">
+    import { studioReducer } from "./studioReducer.js";
+
+    const DRAFT_STORAGE_KEY = "route_studio_sandbox_draft_v1_2";
+    const THEME_STORAGE_KEY = "route_studio_sandbox_theme_v1_1";
+
+    const SLOT_ORDER = ["morning", "lunch", "afternoon", "dinner", "night"];
+    const SLOT_LABELS = { morning: "早上", lunch: "午餐", afternoon: "下午", dinner: "晚餐", night: "夜晚" };
+    const CATEGORY_LABELS = { attraction: "景點", food: "美食", cafe: "咖啡廳", shopping: "購物" };
+    const WEEKDAY_LABELS = { 1: "週一", 2: "週二", 3: "週三", 4: "週四", 5: "週五", 6: "週六", 7: "週日" };
+    const ROLE_OPTIONS = [
+      { value: "entry", label: "入境（entry）" },
+      { value: "stopover", label: "中繼（stopover）" },
+      { value: "exit", label: "離境（exit）" },
+    ];
+    const STRATEGY_LABELS = {
+      hotel_forward: "建議行李直送下一飯店／樞紐",
+      coin_locker_or_delivery: "建議使用車站寄物櫃或行李配送",
+    };
+    const WARNING_FALLBACKS = {
+      VALIDATION_ERROR: "請填寫完整的城市與景點名稱。",
+      PIN_VALIDATION_ERROR: "指定手排時段前，請先選擇指定天數（Day）。",
+      PIN_OUT_OF_RANGE: "手排指定天數超出目前旅遊總天數，重算時可能無法排入。",
+      PIN_SLOT_COLLISION: "同日同時段已有多個手排項目，建議微調避免過擠。",
+    };
+
+    /* 台灣出國 Top 50 熱門城市 × 9 組 LOCAL_SEARCH_PROFILES（對齊未來 discover_bp.py 架構） */
+    const COUNTRY_CATALOG = {
+      "日本": {
+        locale: "JP",
+        searchProfile: {
+          localPlatforms: "Tabelog（食べログ）、X（Twitter）、Retty、Walkerplus",
+          localLangStrategy: "以日文關鍵字搜尋當地熱議名單，再翻譯為繁中並保留日文原文店名",
+          twPlatforms: "PTT 日旅板、Dcard、台灣部落客、IG 中文攻略（含中文菜單與預約教學）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 2,800–4,000／日",
+          standard: "約 NT$ 5,000–7,500／日",
+          luxury: "約 NT$ 11,000+／日",
+        },
+        cities: ["東京", "大阪", "京都", "福岡", "沖繩", "札幌", "名古屋", "仙台", "廣島", "熊本", "神戶", "奈良", "函館", "高松"],
+        defaultCity: "東京",
+        presetCities: ["東京", "京都", "大阪"],
+        defaultDays: 5.0,
+        airports: {
+          "東京": "成田 NRT／羽田 HND",
+          "大阪": "關西 KIX",
+          "京都": "關西 KIX（搭 HARUKA 約 75 分）",
+          "福岡": "福岡 FUK",
+          "沖繩": "那霸 OKA",
+          "札幌": "新千歲 CTS",
+          "名古屋": "中部 NGO",
+          "仙台": "仙台 SDJ",
+          "廣島": "廣島 HIJ",
+          "熊本": "熊本 KMJ",
+          "神戶": "神戶 UKB／關西 KIX",
+          "奈良": "關西 KIX",
+          "函館": "函館 HKD",
+          "高松": "高松 TAK",
+        },
+        railHints: {
+          "東京->京都": "東海道新幹線（のぞみ約 2 小時 15 分，建議坐右側看富士山）",
+          "京都->大阪": "JR 新快速或京阪電車（約 30–45 分鐘直達）",
+          "東京->大阪": "東海道新幹線（約 2 小時 30 分）",
+          "大阪->京都": "JR 新快速或阪急電車（約 30–45 分鐘）",
+          "福岡->熊本": "九州新幹線（約 35–40 分鐘直達）",
+          "札幌->函館": "JR 特急北斗號（約 3 小時 45 分）",
+          "大阪->神戶": "JR 新快速或阪神電車（約 25–30 分鐘）",
+          "京都->奈良": "近鐵特急（約 35 分鐘直達）",
+        },
+        picks: {
+          "東京": [
+            { id: "jp_tyo_1", name: "淺草寺與仲見世通", local_name: "浅草寺", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "淺草", sourceTag: "Walkerplus", address: "東京都台東区浅草2-3-1", phone: "+81-3-3842-0181", desc: "東京最具代表性的歷史寺廟街區，建議早晨造訪避開人潮。" },
+            { id: "jp_tyo_2", name: "築地場外市場海鮮早午餐", local_name: "築地場外市場", category: "food", est_hours: 1.5, indoor: false, slots: ["morning", "lunch"], area: "築地", sourceTag: "Tabelog 3.7+", address: "東京都中央区築地4-16-2", phone: "+81-3-3541-9444", desc: "玉子燒、海膽蓋飯與現烤海鮮串，小資到高檔壽司皆有選擇。" },
+            { id: "jp_tyo_3", name: "teamLab Planets 沉浸美術館", local_name: "チームラボプラネッツ TOKYO", category: "attraction", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "豐洲", sourceTag: "X 話題熱點", address: "東京都江東区豊洲6-1-16", desc: "全室內光影水景體驗，絕佳雨備行程，建議事先預約時段。" },
+            { id: "jp_tyo_4", name: "表參道職人手沖咖啡", local_name: "KOFFEE MAMEYA", category: "cafe", est_hours: 1.5, indoor: true, slots: ["afternoon"], area: "表參道", sourceTag: "Retty 嚴選", address: "東京都渋谷区神宮前4-15-3", desc: "表參道高評價咖啡名店與巷弄建築散步，節奏悠閒。" },
+            { id: "jp_tyo_5", name: "新宿思出橫丁／和牛燒肉", local_name: "新宿西口思い出横丁", category: "food", est_hours: 1.5, indoor: true, slots: ["dinner"], area: "新宿", sourceTag: "Tabelog", address: "東京都新宿区西新宿1-2", desc: "夜晚體驗昭和居酒屋氛圍或預約人氣燒肉名店。" },
+            { id: "jp_tyo_6", name: "澀谷 SKY 高空展望台", local_name: "SHIBUYA SKY", category: "attraction", est_hours: 1.5, indoor: false, slots: ["afternoon", "night"], area: "澀谷", sourceTag: "X 熱門打卡", address: "東京都渋谷区渋谷2-24-12", desc: "360 度俯瞰東京天際線與夕陽夜景，務必提早線上搶票。" },
+            { id: "jp_tyo_7", name: "明治神宮與原宿竹下通", local_name: "明治神宮", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "原宿", sourceTag: "Walkerplus", address: "東京都渋谷区代々木神園町1-1", phone: "+81-3-3379-5511", desc: "市中心森林參道散策，順遊原宿潮流選物店。" },
+            { id: "jp_tyo_8", name: "銀座篝 濃厚雞白湯拉麵", local_name: "銀座 篝 本店", category: "food", est_hours: 1.0, indoor: true, slots: ["lunch", "dinner"], area: "銀座", sourceTag: "Tabelog 百名店", address: "東京都中央区銀座6-4-12", desc: "如法式濃湯般細緻的招牌雞白湯拉麵，排隊人氣歷久不衰。" },
+            { id: "jp_tyo_9", name: "東京車站一番街與丸之內採買", local_name: "東京駅一番街", category: "shopping", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "東京車站", sourceTag: "Walkerplus", address: "東京都千代田区丸の内1-9-1", desc: "伴手禮、動漫角色街與拉麵街集中於室內地下街，雨天首選。" },
+            { id: "jp_tyo_10", name: "清澄白河藍瓶與獨立咖啡巡禮", local_name: "Blue Bottle Coffee 清澄白河", category: "cafe", est_hours: 1.5, indoor: true, slots: ["afternoon"], area: "清澄白河", sourceTag: "Retty", address: "東京都江東区平野1-4-8", desc: "東京咖啡一級戰區，倉庫改建的極簡空間與職人烘焙。" },
+            { id: "jp_tyo_11", name: "上野阿美橫丁與國立博物館", local_name: "アメヤ横丁・東京国立博物館", category: "shopping", est_hours: 2.5, indoor: true, slots: ["morning", "afternoon"], area: "上野", sourceTag: "Walkerplus", address: "東京都台東区上野4-9-14", desc: "藥妝零食採買與重量級美術館一次滿足。" },
+            { id: "jp_tyo_12", name: "六本木森美術館與東京鐵塔夜景", local_name: "森美術館・東京タワー", category: "attraction", est_hours: 2.0, indoor: true, slots: ["night"], area: "六本木", sourceTag: "X 話題熱點", address: "東京都港区六本木6-10-1", desc: "夜間營業至晚上的當代美術館與近距離東京鐵塔視角。" },
+          ],
+          "大阪": [
+            { id: "jp_osa_1", name: "黑門市場／道頓堀在地小吃", local_name: "道頓堀・黒門市場", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch", "dinner"], area: "難波", sourceTag: "Tabelog", address: "大阪府大阪市中央区日本橋2-4-1", desc: "章魚燒、大阪燒、串炸一次收集，美食密度極高。" },
+            { id: "jp_osa_2", name: "心齋橋與梅田百貨採買", local_name: "心斎橋筋商店街", category: "shopping", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "心齋橋", sourceTag: "Walkerplus", address: "大阪府大阪市中央区心斎橋筋", desc: "離境前集中採購藥妝與伴手禮，全室內不怕下雨。" },
+            { id: "jp_osa_3", name: "大阪城公園與天守閣", local_name: "大阪城天守閣", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "大阪城", sourceTag: "Walkerplus", address: "大阪府大阪市中央区大阪城1-1", phone: "+81-6-6941-3044", desc: "地標歷史名城，周邊公園寬敞適合輕鬆散步。" },
+            { id: "jp_osa_4", name: "新世界通天閣與元祖串炸", local_name: "通天閣・だるま", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch", "dinner"], area: "新世界", sourceTag: "Tabelog", address: "大阪府大阪市浪速区恵美須東1-18-6", desc: "懷舊霓虹街景配現炸酥脆串炸，體驗最道地的大阪下町。" },
+            { id: "jp_osa_5", name: "中崎町復古咖啡與古著巷弄", local_name: "中崎町カフェ巡り", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "梅田／中崎町", sourceTag: "Retty", address: "大阪府大阪市北区中崎西", desc: "躲藏在梅田旁的昭和老屋咖啡與選物聚落。" },
+            { id: "jp_osa_6", name: "梅田藍天大廈空中庭園夜景", local_name: "梅田スカイビル 空中庭園展望台", category: "attraction", est_hours: 1.5, indoor: true, slots: ["night"], area: "梅田", sourceTag: "Walkerplus", address: "大阪府大阪市北区大淀中1-1-88", desc: "大阪代表性 360 度高空環形夜景地標。" },
+          ],
+          "京都": [
+            { id: "jp_kyo_1", name: "清水寺與二年坂・三年坂", local_name: "清水寺・産寧坂", category: "attraction", est_hours: 2.5, indoor: false, slots: ["morning"], area: "東山", sourceTag: "Walkerplus", address: "京都府京都市東山区清水1-294", phone: "+81-75-551-1234", desc: "古都經典石板坡道與木造舞台，清晨光影最迷人。" },
+            { id: "jp_kyo_2", name: "錦市場京都美食巡禮", local_name: "錦市場", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "河原町", sourceTag: "Retty", address: "京都府京都市中京区西大文字町609", desc: "有拱廊遮雨的京都廚房，豆乳甜甜圈、京漬物與海鮮串一次品嚐。" },
+            { id: "jp_kyo_3", name: "鴨川沿岸咖啡與宇治抹茶", local_name: "鴨川・祇園茶寮", category: "cafe", est_hours: 1.5, indoor: true, slots: ["afternoon"], area: "祇園", sourceTag: "Tabelog", address: "京都府京都市東山区祇園町", desc: "午後歇腳喝手沖或抹茶聖代，眺望鴨川與花見小路。" },
+            { id: "jp_kyo_4", name: "伏見稻荷大社千本鳥居", local_name: "伏見稲荷大社", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "伏見", sourceTag: "Walkerplus", address: "京都府京都市伏見区深草薮之内町68", phone: "+81-75-641-7331", desc: "朱紅鳥居綿延山徑，建議一大早避開團客。" },
+            { id: "jp_kyo_5", name: "嵐山竹林小徑與渡月橋", local_name: "嵐山・渡月橋", category: "attraction", est_hours: 3.0, indoor: false, slots: ["morning", "afternoon"], area: "嵐山", sourceTag: "Walkerplus", address: "京都府京都市右京区嵯峨天龍寺", desc: "結合竹林、天龍寺與河岸 Arabica 咖啡的經典半日動線。" },
+            { id: "jp_kyo_6", name: "先斗町京懷石／壽喜燒晚餐", local_name: "先斗町", category: "food", est_hours: 2.0, indoor: true, slots: ["dinner"], area: "先斗町", sourceTag: "Tabelog", address: "京都府京都市中京区先斗町通", desc: "燈籠搖曳的鴨川旁傳統石板小巷，從平價居酒屋到京懷石皆具特色。" },
+          ],
+          "福岡": [
+            { id: "jp_fuk_1", name: "中洲屋台與博多豚骨拉麵", local_name: "中洲屋台街", category: "food", est_hours: 1.5, indoor: false, slots: ["dinner", "night"], area: "中洲", sourceTag: "Tabelog", desc: "體驗九州特有的河畔屋台文化與濃厚豚骨拉麵。" },
+            { id: "jp_fuk_2", name: "太宰府天滿宮表參道", local_name: "太宰府天満宮", category: "attraction", est_hours: 2.5, indoor: false, slots: ["morning"], area: "太宰府", sourceTag: "Walkerplus", desc: "隈研吾星巴克與現烤梅枝餅必訪。" },
+          ],
+          "沖繩": [
+            { id: "jp_oka_1", name: "美麗海水族館與古宇利島", local_name: "沖縄美ら海水族館", category: "attraction", est_hours: 3.0, indoor: true, slots: ["morning", "afternoon"], area: "本部町", sourceTag: "Walkerplus", desc: "世界級巨型黑潮水槽，兼具壯觀海景與室內雨備。" },
+            { id: "jp_oka_2", name: "國際通與牧志公設市場海鮮", local_name: "第一牧志公設市場", category: "food", est_hours: 2.0, indoor: true, slots: ["lunch", "dinner"], area: "那霸", sourceTag: "Tabelog", desc: "現挑沖繩海鮮代客料理、阿古豬與沖繩麵一次品嚐。" },
+          ],
+          "札幌": [
+            { id: "jp_spk_1", name: "二條市場海鮮丼與湯咖哩", local_name: "二条市場", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "大通", sourceTag: "Tabelog", desc: "北海道必吃帝王蟹、海膽丼與香料湯咖哩。" },
+            { id: "jp_spk_2", name: "大通公園與狸小路商店街", local_name: "狸小路商店街", category: "shopping", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "狸小路", sourceTag: "Walkerplus", desc: "有屋頂的商店街，雨雪天也能輕鬆逛街。" },
+          ],
+          "名古屋": [
+            { id: "jp_ngo_1", name: "蓬萊軒鰻魚飯三吃", local_name: "あつた蓬莱軒", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch", "dinner"], area: "熱田", sourceTag: "Tabelog 百名店", desc: "名古屋最具代表性的ひつまぶし老字號名店。" },
+          ],
+        },
+      },
+      "韓國": {
+        locale: "KR",
+        searchProfile: {
+          localPlatforms: "Naver Blog / Naver Map、CatchTable（캐치테이블）、theqoo / DC Inside",
+          localLangStrategy: "以韓文關鍵字（如 서울 맛집、성수동 핫플）搜尋在地熱議名單，保留韓文原文店名供 Kakao/Naver 導航",
+          twPlatforms: "PTT 韓旅板、Dcard、台灣部落客、IG 中文攻略（含 WOWPASS／地鐵教學）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 2,200–3,400／日",
+          standard: "約 NT$ 4,200–6,500／日",
+          luxury: "約 NT$ 9,500+／日",
+        },
+        cities: ["首爾", "釜山", "濟州", "大邱"],
+        defaultCity: "首爾",
+        presetCities: ["首爾", "釜山"],
+        defaultDays: 5.0,
+        airports: { "首爾": "仁川 ICN／金浦 GMP", "釜山": "金海 PUS", "濟州": "濟州 CJU", "大邱": "大邱 TAE" },
+        railHints: {
+          "首爾->釜山": "KTX 高鐵（首爾站直達釜山站約 2 小時 40 分）",
+          "首爾->大邱": "KTX 高鐵（約 1 小時 45 分）",
+          "首爾->濟州": "金浦飛濟州國內線班機（約 1 小時 10 分，班次極密）",
+        },
+        picks: {
+          "首爾": [
+            { id: "kr_sel_1", name: "景福宮與北村韓屋村", local_name: "경복궁・북촌한옥마을", category: "attraction", est_hours: 2.5, indoor: false, slots: ["morning"], area: "鐘路", sourceTag: "Naver Map", address: "서울특별시 종로구 사직로 161", phone: "+82-2-3700-3900", desc: "感受朝鮮古宮建築與傳統韓屋巷弄。" },
+            { id: "kr_sel_2", name: "廣藏市場綠豆煎餅與生牛肉", local_name: "광장시장", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "東大門", sourceTag: "Naver Blog", address: "서울특별시 종로구 창경궁로 88", desc: "首爾超人氣傳統市場，有頂棚遮蔽不怕下雨。" },
+            { id: "kr_sel_3", name: "聖水洞質感咖啡與選物店", local_name: "성수동 카페거리", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "聖水洞", sourceTag: "theqoo 熱議", address: "서울특별시 성동구 성수동2가", desc: "舊工廠改造的潮流咖啡與文創品牌聚落。" },
+            { id: "kr_sel_4", name: "金豬食堂熟成韓式烤肉", local_name: "금돼지식당", category: "food", est_hours: 1.5, indoor: true, slots: ["dinner"], area: "藥水", sourceTag: "CatchTable 熱門", address: "서울특별시 중구 다산로 149", desc: "米其林必比登連年推薦的韓國排隊名店，建議提前候位。" },
+            { id: "kr_sel_5", name: "益善洞韓屋咖啡與甜點小巷", local_name: "익선동 한옥거리", category: "cafe", est_hours: 1.5, indoor: true, slots: ["afternoon"], area: "鐘路三街", sourceTag: "Naver 熱搜", address: "서울특별시 종로구 익선동", desc: "百年韓屋改建的個性烘焙與鹽可頌人氣街區。" },
+            { id: "kr_sel_6", name: "汝矣島現代百貨 The Hyundai Seoul", local_name: "더현대 서울", category: "shopping", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "汝矣島", sourceTag: "theqoo", address: "서울특별시 영등포구 여의대로 108", desc: "室內空中花園設計與韓國潮牌旗艦店集結，絕佳雨備逛街點。" },
+            { id: "kr_sel_7", name: "土俗村蔘雞湯／陳玉華一隻雞", local_name: "토속촌 삼계탕", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch", "dinner"], area: "景福宮／東大門", sourceTag: "Naver Blog", address: "서울특별시 종로구 자하문로5길 5", desc: "暖胃濃郁雞湯料理，搭配泡菜絕配。" },
+            { id: "kr_sel_8", name: "南山首爾塔與明洞夜市採買", local_name: "N서울타워・명동", category: "attraction", est_hours: 2.0, indoor: false, slots: ["night"], area: "南山／明洞", sourceTag: "Naver Map", address: "서울특별시 용산구 남산공원길 105", desc: "傍晚搭纜車看首爾全景夜景，下山順逛明洞美妝。" },
+          ],
+          "釜山": [
+            { id: "kr_pus_1", name: "海雲台藍線公園膠囊列車", local_name: "해운대 블루라인파크", category: "attraction", est_hours: 2.0, indoor: true, slots: ["morning", "afternoon"], area: "海雲台", sourceTag: "Naver 熱搜", desc: "沿海岸高架軌道欣賞絕美海景，建議預約尾浦出發。" },
+            { id: "kr_pus_2", name: "札嘎其市場海鮮與豬肉湯飯", local_name: "자갈치시장・돼지국밥", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "南浦洞", sourceTag: "Naver Blog", desc: "釜山代表庶民美食與現撈海產料理。" },
+            { id: "kr_pus_3", name: "甘川洞文化村與廣安里夜景", local_name: "감천문화마을・광안리", category: "attraction", est_hours: 2.5, indoor: false, slots: ["afternoon", "night"], area: "甘川／廣安里", sourceTag: "Naver Map", desc: "彩色山城聚落配上海岸大橋夜景。" },
+          ],
+          "濟州": [
+            { id: "kr_cju_1", name: "涯月邑海景咖啡與城山日出峰", local_name: "애월 카페거리", category: "cafe", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "涯月邑", sourceTag: "Naver Blog", desc: "濟州火山地貌配無敵海景咖啡廳。" },
+            { id: "kr_cju_2", name: "東門市場厚切黑豬肉燒烤", local_name: "동문재래시장・흑돼지", category: "food", est_hours: 1.5, indoor: true, slots: ["dinner"], area: "濟州市", sourceTag: "CatchTable", desc: "濟州必吃炭烤黑豬肉與橘子甜點。" },
+          ],
+          "大邱": [
+            { id: "kr_tae_1", name: "西門市場與東城路咖啡街", local_name: "서문시장・동성로", category: "food", est_hours: 2.0, indoor: true, slots: ["lunch", "afternoon"], area: "中區", sourceTag: "Naver Blog", desc: "大邱代表美食市場與年輕人聚集的文創咖啡街。" },
+          ],
+        },
+      },
+      "泰國": {
+        locale: "TH",
+        searchProfile: {
+          localPlatforms: "Wongnai、Pantip、IG / TikTok 在地美食帳號",
+          localLangStrategy: "以泰文／英文關鍵字搜尋 Wongnai 高分餐廳與夜市攤位，保留泰文／英文原名",
+          twPlatforms: "PTT 泰旅板、Dcard、台灣部落客（含包車／泰銖換匯教學）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 1,800–2,800／日",
+          standard: "約 NT$ 3,500–5,500／日",
+          luxury: "約 NT$ 8,500+／日",
+        },
+        cities: ["曼谷", "清邁", "普吉島", "芭達雅"],
+        defaultCity: "曼谷",
+        presetCities: ["曼谷", "清邁"],
+        defaultDays: 5.0,
+        airports: { "曼谷": "蘇凡納布 BKK／廊曼 DMK", "清邁": "清邁 CNX", "普吉島": "普吉 HKT", "芭達雅": "蘇凡納布 BKK（車程約 2h）" },
+        railHints: {
+          "曼谷->清邁": "泰國國內線班機（約 1 小時 15 分，最省時）",
+          "曼谷->芭達雅": "專車接駁或巴士（約 2 小時）",
+          "曼谷->普吉島": "泰國國內線班機（約 1 小時 25 分）",
+        },
+        picks: {
+          "曼谷": [
+            { id: "th_bkk_1", name: "鄭王廟與昭披耶河渡輪", local_name: "Wat Arun (วัดอรุณ)", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "河岸區", sourceTag: "Wongnai", desc: "潔白瓷磚佛塔與河岸景色，避開正午酷熱最佳。" },
+            { id: "th_bkk_2", name: "ICONSIAM 室內水上市場美食", local_name: "SOOKSIAM at ICONSIAM", category: "food", est_hours: 2.0, indoor: true, slots: ["lunch", "afternoon"], area: "河岸區", sourceTag: "Wongnai 推薦", desc: "吹冷氣一次吃遍泰國各地街頭小吃與精品選物。" },
+            { id: "th_bkk_3", name: "喬德夜市火山排骨與泰奶", local_name: "JODD FAIRS (จ๊อดแฟร์)", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "拉瑪九世", sourceTag: "TikTok 熱議", desc: "曼谷人氣夜晚市集，美食與文創攤位豐富。" },
+          ],
+          "清邁": [
+            { id: "th_cnx_1", name: "尼曼路精品咖啡與手作選物", local_name: "Nimmanhaemin Road", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "尼曼路", sourceTag: "Wongnai", desc: "泰北咖啡聖地，慢活節奏與高顏值空間。" },
+            { id: "th_cnx_2", name: "古城寺廟群與泰北金麵", local_name: "Khao Soi Khun Yai", category: "food", est_hours: 2.0, indoor: false, slots: ["morning", "lunch"], area: "古城區", sourceTag: "Wongnai 4.5+", desc: "探訪契迪龍寺並品嚐道地 Khao Soi 泰北咖哩麵。" },
+          ],
+          "普吉島": [
+            { id: "th_hkt_1", name: "普吉老街彩繪洋樓與夜市", local_name: "Phuket Old Town", category: "attraction", est_hours: 2.5, indoor: false, slots: ["afternoon", "dinner"], area: "老城區", sourceTag: "Pantip", desc: "中葡殖民建築與週末限定步行街美食。" },
+          ],
+        },
+      },
+      "越南": {
+        locale: "VN",
+        searchProfile: {
+          localPlatforms: "Foody.vn、越南在地旅遊媒體、英文美食部落格",
+          localLangStrategy: "以越南文／英文關鍵字搜尋 Foody 高分名單，保留越南文原名供 Grab 叫車定位",
+          twPlatforms: "PTT 東南亞板、Dcard、台灣部落客（含電子簽證與 Grab 攻略）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 1,500–2,400／日",
+          standard: "約 NT$ 3,000–4,800／日",
+          luxury: "約 NT$ 7,500+／日",
+        },
+        cities: ["峴港", "富國島", "胡志明", "河內"],
+        defaultCity: "峴港",
+        presetCities: ["峴港", "胡志明"],
+        defaultDays: 5.0,
+        airports: { "峴港": "峴港 DAD", "富國島": "富國 PQC", "胡志明": "新山一 SGN", "河內": "內排 HAN" },
+        railHints: {
+          "峴港->胡志明": "越南國內線班機（約 1 小時 20 分直飛）",
+          "胡志明->峴港": "越南國內線班機（約 1 小時 20 分直飛）",
+          "胡志明->富國島": "越南國內線班機（約 1 小時）",
+          "河內->峴港": "越南國內線班機（約 1 小時 20 分）",
+        },
+        picks: {
+          "峴港": [
+            { id: "vn_dad_1", name: "巴拿山黃金佛手橋與法式山城", local_name: "Sun World Ba Na Hills", category: "attraction", est_hours: 3.5, indoor: false, slots: ["morning", "afternoon"], area: "巴拿山", sourceTag: "Foody", desc: "搭乘世界最長單線纜車俯瞰雲海與地標佛手橋。" },
+            { id: "vn_dad_2", name: "會安古鎮燈籠夜景與高樓麵", local_name: "Phố cổ Hội An", category: "food", est_hours: 2.5, indoor: false, slots: ["dinner", "night"], area: "會安", sourceTag: "Foody 精選", desc: "傍晚點亮繽紛燈籠的浪漫古城與在地名菜。" },
+          ],
+          "富國島": [
+            { id: "vn_pqc_1", name: "香島跨海纜車與日落小鎮", local_name: "Sunset Town Phú Quốc", category: "attraction", est_hours: 3.0, indoor: false, slots: ["afternoon", "dinner"], area: "南島", sourceTag: "在地媒體", desc: "絕美夕陽海景與地中海風情海岸市集。" },
+          ],
+          "胡志明": [
+            { id: "vn_sgn_1", name: "百年郵局、粉紅教堂與咖啡公寓", local_name: "The Cafe Apartment (42 Nguyễn Huệ)", category: "cafe", est_hours: 2.5, indoor: true, slots: ["morning", "afternoon"], area: "第一郡", sourceTag: "Foody", desc: "法式殖民建築巡禮加上滿滿特色蛋咖啡與越式滴漏。" },
+            { id: "vn_sgn_2", name: "濱城市場河粉與法式越式麵包", local_name: "Chợ Bến Thành・Bánh Mì Huỳnh Hoa", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "第一郡", sourceTag: "Foody 高分", desc: "一次品嚐道地 Pho 牛肉河粉、生春捲與超人氣法國麵包。" },
+          ],
+          "河內": [
+            { id: "vn_han_1", name: "三十六古街與火車街蛋咖啡", local_name: "Cafe Giảng (Cà phê trứng)", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "還劍區", sourceTag: "Foody", desc: "穿梭熱鬧老城巷弄，體驗創始店招牌濃郁越式蛋咖啡。" },
+          ],
+        },
+      },
+      "港澳": {
+        locale: "HK",
+        searchProfile: {
+          localPlatforms: "OpenRice（開飯喇）、香港討論區／LIHKG、小紅書、Google 評價",
+          localLangStrategy: "以繁體中文／粵語常用關鍵字（如 掃街、茶餐廳、點心）搜尋 OpenRice 好評老店",
+          twPlatforms: "PTT 港澳板、Dcard、台灣部落客（含八達通與港珠澳大橋攻略）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 2,500–3,800／日",
+          standard: "約 NT$ 4,800–7,000／日",
+          luxury: "約 NT$ 10,500+／日",
+        },
+        cities: ["香港", "澳門"],
+        defaultCity: "香港",
+        presetCities: ["香港", "澳門"],
+        defaultDays: 4.0,
+        airports: { "香港": "香港國際機場 HKG", "澳門": "澳門國際機場 MFM" },
+        railHints: {
+          "香港->澳門": "噴射飛航／金光飛航渡輪（約 55 分）或港珠澳大橋金巴（約 45 分）",
+          "澳門->香港": "高速客輪或港珠澳大橋穿梭巴士（約 50 分鐘）",
+        },
+        picks: {
+          "香港": [
+            { id: "hk_hkg_1", name: "中環茶樓點心與大館散步", local_name: "蓮香樓 / 大館 Tai Kwun", category: "food", est_hours: 2.0, indoor: true, slots: ["morning", "lunch"], area: "中環", sourceTag: "OpenRice", desc: "品嚐經典早茶蝦餃叉燒包，順遊歷史警署建築群。" },
+            { id: "hk_hkg_2", name: "尖沙咀海濱與維多利亞港夜景", local_name: "維多利亞港・天星小輪", category: "attraction", est_hours: 2.0, indoor: false, slots: ["afternoon", "night"], area: "尖沙咀", sourceTag: "在地精選", desc: "搭天星小輪橫渡維港，欣賞百萬天際線。" },
+            { id: "hk_hkg_3", name: "M+ 視覺文化博物館", local_name: "M+ Museum West Kowloon", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "西九龍", sourceTag: "OpenRice/在地", desc: "亞洲頂級當代視覺博物館，全室內避暑避雨首選。" },
+          ],
+          "澳門": [
+            { id: "mo_mfm_1", name: "大三巴牌坊與官也街蛋撻", local_name: "大三巴・安德魯餅店", category: "food", est_hours: 2.5, indoor: false, slots: ["morning", "lunch"], area: "澳門半島／氹仔", sourceTag: "OpenRice", desc: "世界遺產歷史城區搭配現烤葡式蛋撻與水蟹粥。" },
+            { id: "mo_mfm_2", name: "路氹度假村室內運河與水舞秀", local_name: "澳門威尼斯人・倫敦人", category: "shopping", est_hours: 2.5, indoor: true, slots: ["afternoon", "night"], area: "路氹", sourceTag: "小紅書熱議", desc: "華麗歐風室內商場與精彩夜間燈光秀。" },
+          ],
+        },
+      },
+      "中國大陸": {
+        locale: "CN",
+        searchProfile: {
+          localPlatforms: "大眾點評（必吃榜）、小紅書、高德地圖評價",
+          localLangStrategy: "以簡體中文關鍵字搜尋大眾點評必吃榜與高德掃街評分，保留簡中店名供高德導航",
+          twPlatforms: "PTT 中國旅遊板、Dcard、台灣部落客（含支付寶／微信綁卡與翻牆教學）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 2,000–3,200／日",
+          standard: "約 NT$ 3,800–6,000／日",
+          luxury: "約 NT$ 9,000+／日",
+        },
+        cities: ["上海", "廣州", "深圳", "廈門", "北京", "杭州", "成都", "重慶"],
+        defaultCity: "上海",
+        presetCities: ["上海", "杭州"],
+        defaultDays: 5.0,
+        airports: {
+          "上海": "浦東 PVG／虹橋 SHA",
+          "廣州": "白雲 CAN",
+          "深圳": "寶安 SZX",
+          "廈門": "高崎 XMN",
+          "北京": "首都 PEK／大興 PKX",
+          "杭州": "蕭山 HGH",
+          "成都": "天府 TFU／雙流 CTU",
+          "重慶": "江北 CKG",
+        },
+        railHints: {
+          "上海->杭州": "高鐵直達（虹橋至杭州東約 45–60 分鐘）",
+          "廣州->深圳": "廣深港高鐵（約 30 分鐘直達）",
+          "成都->重慶": "成渝高鐵（約 1 小時 15 分直達）",
+        },
+        picks: {
+          "上海": [
+            { id: "cn_sha_1", name: "武康路法租界咖啡與洋房散步", local_name: "武康大楼・安福路", category: "cafe", est_hours: 2.0, indoor: false, slots: ["morning", "afternoon"], area: "徐匯區", sourceTag: "小紅書熱議", desc: "上海最具氛圍的梧桐街區與特色精品咖啡館。" },
+            { id: "cn_sha_2", name: "外灘萬國建築與本幫菜晚餐", local_name: "外滩・老吉士酒家", category: "food", est_hours: 2.5, indoor: true, slots: ["dinner", "night"], area: "黃浦區", sourceTag: "大眾點評必吃榜", desc: "經典紅燒肉與蟹粉料理，飯後漫步外灘夜景。" },
+          ],
+          "杭州": [
+            { id: "cn_hgh_1", name: "西湖遊船與龍井茶村午茶", local_name: "西湖风景区・龙井村", category: "attraction", est_hours: 3.0, indoor: false, slots: ["morning", "afternoon"], area: "西湖區", sourceTag: "大眾點評", desc: "湖光山色配一杯現泡明前龍井茶。" },
+          ],
+          "成都": [
+            { id: "cn_ctu_1", name: "大熊貓繁育基地與川味老火鍋", local_name: "成都大熊猫繁育研究基地", category: "food", est_hours: 3.0, indoor: false, slots: ["morning", "dinner"], area: "成華／太古里", sourceTag: "大眾點評必吃榜", desc: "上午看超萌熊貓，晚上品嚐正宗牛油麻辣火鍋。" },
+          ],
+        },
+      },
+      "新馬印菲": {
+        locale: "SEA",
+        searchProfile: {
+          localPlatforms: "Burpple、HungryGoWhere、Google Maps、Tripadvisor、Reddit",
+          localLangStrategy: "以英文關鍵字搜尋在地美食平台與 Reddit 討論串，保留英文原名",
+          twPlatforms: "PTT 新馬／東南亞板、Dcard、台灣部落客攻略",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 2,200–3,600／日",
+          standard: "約 NT$ 4,500–7,000／日",
+          luxury: "約 NT$ 10,500+／日",
+        },
+        cities: ["新加坡", "吉隆坡", "峇里島", "檳城", "宿霧", "長灘島"],
+        defaultCity: "新加坡",
+        presetCities: ["新加坡", "吉隆坡"],
+        defaultDays: 5.0,
+        airports: {
+          "新加坡": "樟宜 SIN",
+          "吉隆坡": "吉隆坡 KUL",
+          "峇里島": "伍拉賴 DPS",
+          "檳城": "檳城 PEN",
+          "宿霧": "麥克坦 CEB",
+          "長灘島": "卡提克蘭 MPH",
+        },
+        railHints: {
+          "新加坡->吉隆坡": "跨國短程班機（約 1 小時）或豪華長途巴士（約 5 小時）",
+          "吉隆坡->檳城": "ETS 電動火車（約 4 小時）或國內線班機（約 1 小時）",
+        },
+        picks: {
+          "新加坡": [
+            { id: "sg_sin_1", name: "濱海灣花園雲霧林與超級樹", local_name: "Gardens by the Bay", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon", "night"], area: "濱海灣", sourceTag: "Tripadvisor", desc: "巨型室內冷室瀑布與夜晚奇幻燈光秀。" },
+            { id: "sg_sin_2", name: "麥士威熟食中心天天海南雞飯", local_name: "Maxwell Food Centre - Tian Tian", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "牛車水", sourceTag: "HungryGoWhere", desc: "米其林必比登推薦庶民美食殿堂。" },
+          ],
+          "吉隆坡": [
+            { id: "my_kul_1", name: "亞羅街夜市與茨廠街南洋咖啡", local_name: "Jalan Alor / Petaling Street", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "武吉免登", sourceTag: "Burpple", desc: "沙嗲、肉骨茶、炒粿條與海南茶一次滿足。" },
+          ],
+          "峇里島": [
+            { id: "id_dps_1", name: "烏布梯田與海景日落俱樂部", local_name: "Tegallalang / Canggu Beach Club", category: "cafe", est_hours: 3.0, indoor: false, slots: ["afternoon"], area: "烏布／倉古", sourceTag: "Reddit r/bali", desc: "熱帶叢林景觀加上南洋慢活海濱微醺體驗。" },
+          ],
+        },
+      },
+      "歐美澳": {
+        locale: "GLOBAL",
+        searchProfile: {
+          localPlatforms: "Reddit（如 r/FoodNYC、r/London）、Time Out、Eater、當地日報生活版",
+          localLangStrategy: "以英文或當地語言搜尋 Time Out／Eater／Reddit 高票推薦，保留當地原名",
+          twPlatforms: "PTT 歐旅／美加／澳旅板、Dcard、台灣深度旅遊部落格",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 4,000–5,800／日",
+          standard: "約 NT$ 7,500–10,500／日",
+          luxury: "約 NT$ 16,000+／日",
+        },
+        cities: ["倫敦", "巴黎", "紐約", "洛杉磯", "雪梨", "墨爾本", "羅馬", "蘇黎世"],
+        defaultCity: "倫敦",
+        presetCities: ["倫敦", "巴黎"],
+        defaultDays: 7.0,
+        airports: {
+          "倫敦": "希斯洛 LHR",
+          "巴黎": "戴高樂 CDG",
+          "紐約": "甘迺迪 JFK",
+          "洛杉磯": "洛杉磯 LAX",
+          "雪梨": "雪梨 SYD",
+          "墨爾本": "墨爾本 MEL",
+          "羅馬": "菲烏米奇諾 FCO",
+          "蘇黎世": "蘇黎世 ZRH",
+        },
+        railHints: {
+          "倫敦->巴黎": "歐洲之星 Eurostar（倫敦聖潘克拉斯直達巴黎北站約 2 小時 15 分）",
+          "雪梨->墨爾本": "澳洲國內線班機（約 1 小時 30 分）",
+          "羅馬->蘇黎世": "歐洲跨國高速鐵路（約 6 小時，途經阿爾卑斯美景）或直飛 1.5h",
+        },
+        picks: {
+          "倫敦": [
+            { id: "gb_lon_1", name: "波羅市場在地美食與泰晤士河畔", local_name: "Borough Market", category: "food", est_hours: 2.0, indoor: true, slots: ["lunch"], area: "南華克", sourceTag: "Time Out London", desc: "倫敦最古老的美食市集，生蠔、松露燉飯與精品咖啡雲集。" },
+            { id: "gb_lon_2", name: "大英博物館與科芬園散步", local_name: "The British Museum", category: "attraction", est_hours: 3.0, indoor: true, slots: ["morning", "afternoon"], area: "布魯姆斯伯里", sourceTag: "Reddit r/london", desc: "世界級館藏免費參觀，最完美的倫敦雨天備案。" },
+          ],
+          "巴黎": [
+            { id: "fr_par_1", name: "瑪黑區法式小酒館與可頌名店", local_name: "Le Marais / Du Pain et des Idées", category: "food", est_hours: 2.0, indoor: true, slots: ["morning", "lunch"], area: "瑪黑區", sourceTag: "Eater Paris", desc: "巴黎在地人最愛的設計選物街區與職人烘焙。" },
+            { id: "fr_par_2", name: "奧賽美術館與塞納河日落", local_name: "Musée d'Orsay", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "左岸", sourceTag: "Time Out Paris", desc: "舊火車站改建的印象派殿堂，大鐘窗景必拍。" },
+          ],
+          "紐約": [
+            { id: "us_nyc_1", name: "雀兒喜市場與高線公園散步", local_name: "Chelsea Market & The High Line", category: "food", est_hours: 2.5, indoor: true, slots: ["lunch", "afternoon"], area: "曼哈頓西區", sourceTag: "Eater NY", desc: "龍蝦卷、塔可與空中鐵道花園一次串聯。" },
+          ],
+          "雪梨": [
+            { id: "au_syd_1", name: "雪梨歌劇院與岩石區週末市集", local_name: "Sydney Opera House & The Rocks", category: "attraction", est_hours: 2.5, indoor: false, slots: ["morning", "afternoon"], area: "環形碼頭", sourceTag: "Time Out Sydney", desc: "港灣地標加上澳式 Flat White 精品咖啡。" },
+          ],
+        },
+      },
+      "台灣": {
+        locale: "TW",
+        searchProfile: {
+          localPlatforms: "PTT、Dcard、Threads、WalkerLand、食尚玩家",
+          localLangStrategy: "直接以繁體中文搜尋台灣在地論壇與近期 Threads 爆紅小店",
+          twPlatforms: "PTT、Dcard、Threads、WalkerLand、食尚玩家（國內旅遊視角一致）",
+        },
+        currencyDaily: {
+          budget: "約 NT$ 1,500–2,500／日",
+          standard: "約 NT$ 3,000–4,800／日",
+          luxury: "約 NT$ 7,500+／日",
+        },
+        cities: ["台北", "台中", "台南", "高雄", "花蓮"],
+        defaultCity: "台北",
+        presetCities: ["台北", "台南", "高雄"],
+        defaultDays: 4.0,
+        airports: { "台北": "桃園 TPE／松山 TSA", "台中": "台中 RMQ", "高雄": "高雄小港 KHH" },
+        railHints: {
+          "台北->台南": "台灣高鐵（約 1 小時 45 分直達）",
+          "台南->高雄": "台鐵區間快車或高鐵（約 15–35 分鐘）",
+          "台北->台中": "台灣高鐵（約 50 分鐘）",
+        },
+        picks: {
+          "台北": [
+            { id: "tw_tpe_1", name: "大稻埕老街與迪化街茶屋", local_name: "大稻埕迪化街", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "大同區", sourceTag: "Threads 熱議", desc: "巴洛克老屋改建的茶館與南北貨選物散步。" },
+            { id: "tw_tpe_2", name: "永康街牛肉麵與芒果冰", local_name: "永康商圈", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "大安區", sourceTag: "WalkerLand", desc: "經典台灣美食聚落，步行動線友善。" },
+          ],
+          "台南": [
+            { id: "tw_tnn_1", name: "國華街牛肉湯與小吃巡禮", local_name: "國華街永樂市場", category: "food", est_hours: 2.0, indoor: false, slots: ["morning", "lunch"], area: "中西區", sourceTag: "PTT 台南板", desc: "溫體牛肉湯、碗粿與浮水魚羹一次滿足。" },
+          ],
+        },
+      },
+    };
+
+    const TIER_PROFILES_INFO = {
+      budget: {
+        fallbackLabel: "小資經濟版",
+        pace: "高效精省・步行與大眾運輸為主",
+        dining: "人氣小吃、市場美食、快速不久候",
+        hotelHint: "車站步行 5 分內商務旅館／精品青旅",
+      },
+      standard: {
+        fallbackLabel: "標準均衡版",
+        pace: "張弛有度・鐵路為主偶搭計程車",
+        dining: "在地口碑餐廳＋特色咖啡廳歇腳",
+        hotelHint: "交通樞紐旁 3–4 星設計飯店",
+      },
+      luxury: {
+        fallbackLabel: "豪華享受版",
+        pace: "優雅從容・專車／包車銜接省去轉乘",
+        dining: "充裕慢享預約名店、懷石或景觀餐酒",
+        hotelHint: "5 星奢華酒店或景觀溫泉旅館",
+      },
+    };
+
+    function roundHalf(v) {
+      return Math.round(Number(v) * 2) / 2;
+    }
+
+    function normalizeRole(role) {
+      if (role === "entry" || role === "exit" || role === "stopover") return role;
+      if (role === "mid") return "stopover";
+      return "stopover";
+    }
+
+    function getCountryConfig(country) {
+      return COUNTRY_CATALOG[country] || COUNTRY_CATALOG["日本"];
+    }
+
+    /* 依站點數量自動指派角色：1 站 = entry；2 站 = entry / exit；3+ 站 = entry / stopover... / exit */
+    function assignDefaultRoles(stops) {
+      const len = stops.length;
+      return stops.map((s, idx) => {
+        let role = "entry";
+        if (len === 1) role = "entry";
+        else if (idx === 0) role = "entry";
+        else if (idx === len - 1) role = "exit";
+        else role = "stopover";
+        return { ...s, role, order: idx };
+      });
+    }
+
+    function distributeUnlockedDays(stops, totalDays) {
+      const totalUnits = Math.round(roundHalf(totalDays) * 2);
+      const next = stops.map((s) => ({ ...s }));
+      const unlockedIdx = [];
+      let lockedUnits = 0;
+      next.forEach((s, idx) => {
+        if (s.locked) lockedUnits += Math.max(1, Math.round(roundHalf(s.days) * 2));
+        else unlockedIdx.push(idx);
+      });
+      if (unlockedIdx.length === 0) return { ok: false, reason: "all_locked", stops: next };
+      const remainingUnits = totalUnits - lockedUnits;
+      if (remainingUnits < unlockedIdx.length) {
+        return { ok: false, reason: "insufficient", remaining: remainingUnits / 2, stops: next };
+      }
+      const baseUnits = Math.floor(remainingUnits / unlockedIdx.length);
+      const extraUnits = remainingUnits % unlockedIdx.length;
+      unlockedIdx.forEach((stopIdx, i) => {
+        next[stopIdx].days = (baseUnits + (i < extraUnits ? 1 : 0)) / 2;
+      });
+      return { ok: true, stops: next };
+    }
+
+    function makeDefaultStopsForCountry(country, totalDays) {
+      const cfg = getCountryConfig(country);
+      const firstCity = cfg.defaultCity || cfg.cities[0];
+      return [{ stop_id: "s1", city: firstCity, role: "entry", days: roundHalf(totalDays), locked: false, order: 0 }];
+    }
+
+    function makeDefaultState(country = "日本") {
+      const cfg = getCountryConfig(country);
+      const defaultStops = makeDefaultStopsForCountry(country, cfg.defaultDays);
+      return {
+        studio_id: "sb_01",
+        country,
+        locale_profile: cfg.locale,
+        transportMode: "TRANSIT",
+        totalDays: cfg.defaultDays,
+        manualDaysMode: false,
+        searchPerspective: "local",
+        recChannel: "all",
+        activeCity: defaultStops[0].city,
+        activeTier: "standard",
+        recFilter: "all",
+        stops: defaultStops,
+        candidates: [],
+        warnings: [],
+        routeNotices: [],
+        planIsStale: true,
+        isLoading: false,
+        isNarrativeLoading: false,
+        lastError: null,
+        lastPlanResponse: null,
+        lastNarrative: null,
+      };
+    }
+
+    function normalizeStops(stops, fallbackStops) {
+      if (!Array.isArray(stops) || stops.length === 0) {
+        return fallbackStops.map((s) => ({ ...s }));
+      }
+      return stops.map((s, idx) => {
+        const d = roundHalf(Number(s.days));
+        return {
+          stop_id: String(s.stop_id || `s_${idx + 1}`),
+          city: String(s.city || "").trim() || `城市 ${idx + 1}`,
+          role: normalizeRole(s.role),
+          days: Number.isFinite(d) && d >= 0.5 ? d : 0.5,
+          locked: Boolean(s.locked),
+          order: idx,
+        };
+      });
+    }
+
+    function loadDraftState() {
+      const base = makeDefaultState("日本");
+      try {
+        const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+        if (!raw) return base;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return base;
+        const country = COUNTRY_CATALOG[parsed.country] ? parsed.country : "日本";
+        const cfg = getCountryConfig(country);
+        const totalDays = Math.max(1, Math.min(30, Math.round(Number(parsed.totalDays) || base.totalDays)));
+        const validDays = Number.isFinite(totalDays) ? totalDays : base.totalDays;
+        const stops = normalizeStops(parsed.stops, makeDefaultStopsForCountry(country, validDays));
+        const manualDaysMode = Boolean(parsed.manualDaysMode) || validDays < 2 || validDays > 8;
+        return {
+          ...base,
+          ...parsed,
+          country,
+          locale_profile: cfg.locale,
+          totalDays: validDays,
+          manualDaysMode,
+          searchPerspective: parsed.searchPerspective === "tw_tourist" ? "tw_tourist" : "local",
+          recChannel: ["all", "reviews", "influencer", "social_news"].includes(parsed.recChannel) ? parsed.recChannel : "all",
+          stops,
+          activeCity: stops.some((s) => s.city === parsed.activeCity) ? parsed.activeCity : stops[0].city,
+          activeTier: TIER_PROFILES_INFO[parsed.activeTier] ? parsed.activeTier : "standard",
+          recFilter: parsed.recFilter || "all",
+          candidates: Array.isArray(parsed.candidates) ? parsed.candidates : [],
+          warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+          routeNotices: [],
+          isLoading: false,
+          isNarrativeLoading: false,
+          lastError: null,
+          lastPlanResponse: null,
+          lastNarrative: null,
+        };
+      } catch {
+        return base;
+      }
+    }
+
+    let state = loadDraftState();
+    let saveTimer = null;
+    let narrativeAbortCtrl = null;
+    const narrativeCache = new Map();
+
+    function isSafeHttpUrl(raw) {
+      if (typeof raw !== "string" || !raw.trim()) return false;
+      try {
+        const u = new URL(raw.trim());
+        return u.protocol === "https:" || u.protocol === "http:";
+      } catch {
+        return false;
+      }
+    }
+
+    function scheduleSave(nextState) {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        const { lastPlanResponse, lastNarrative, isLoading, isNarrativeLoading, lastError, routeNotices, ...draft } = nextState;
+        try {
+          localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+        } catch {
+          // 忽略儲存配額或隱私模式限制
+        }
+      }, 250);
+    }
+
+    function setState(updater, options = { markStale: false }) {
+      const partial = typeof updater === "function" ? updater(state) : updater;
+      state = {
+        ...state,
+        ...partial,
+        ...(options.markStale ? { planIsStale: true } : {}),
+      };
+      scheduleSave(state);
+      render();
+    }
+
+    function dispatchReducer(action) {
+      const next = studioReducer(state, action);
+      state = { ...state, ...next };
+      scheduleSave(state);
+      render();
+    }
+
+    function getStopsDaySum(stops) {
+      return roundHalf((stops || []).reduce((acc, s) => acc + (Number(s.days) || 0), 0));
+    }
+
+    /* 依 0.5 日步進自動分配天數，確保 sum(stops.days) === totalDays */
+    function autoAllocateDays() {
+      const res = distributeUnlockedDays(state.stops, state.totalDays);
+      if (!res.ok) {
+        const text = res.reason === "all_locked"
+          ? "目前所有城市皆已鎖定，請先取消部分鎖定再執行自動分配。"
+          : `未鎖定城市每站至少需 0.5 天，目前剩餘 ${res.remaining.toFixed(1)} 天不足分配，請增加總天數或解鎖部分城市。`;
+        setState({ routeNotices: [{ severity: "warning", text }] });
+        return;
+      }
+      setState(
+        {
+          stops: res.stops,
+          routeNotices: [{ severity: "info", text: `已依 0.5 日步進自動分配各城天數，合計 ${state.totalDays.toFixed(1)} 天。` }],
+        },
+        { markStale: true }
+      );
+    }
+
+    function selectCountry(country) {
+      if (country === state.country) return;
+      const cfg = getCountryConfig(country);
+      const stops = makeDefaultStopsForCountry(country, cfg.defaultDays);
+      setState(
+        {
+          country,
+          locale_profile: cfg.locale,
+          totalDays: cfg.defaultDays,
+          stops,
+          activeCity: stops[0].city,
+          activeTier: state.activeTier || "standard",
+          candidates: [],
+          warnings: [],
+          routeNotices: [{ severity: "info", text: `已切換至「${country}」，預設先以「${stops[0].city}」起手，可視需要再點擊加入其他城市。` }],
+          lastPlanResponse: null,
+          lastError: null,
+        },
+        { markStale: true }
+      );
+    }
+
+    function addCityToRoute(cityName) {
+      const trimmed = String(cityName || "").trim();
+      if (!trimmed) return;
+      const appended = [
+        ...state.stops.map((s) => ({ ...s })),
+        {
+          stop_id: `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          city: trimmed,
+          role: "exit",
+          days: 1.0,
+          locked: false,
+          order: state.stops.length,
+        },
+      ];
+      const withRoles = assignDefaultRoles(appended);
+      const dist = distributeUnlockedDays(withRoles, state.totalDays);
+      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [] }, { markStale: true });
+    }
+
+    function updateStop(stopId, patch) {
+      const nextStops = state.stops.map((s, idx) => {
+        if (s.stop_id !== stopId) return { ...s, order: idx };
+        const merged = { ...s, ...patch, order: idx };
+        if (patch.role !== undefined) merged.role = normalizeRole(patch.role);
+        if (patch.days !== undefined) {
+          const d = roundHalf(Number(patch.days));
+          merged.days = Number.isFinite(d) && d >= 0.5 ? d : 0.5;
+        }
+        return merged;
+      });
+      setState({ stops: nextStops, routeNotices: [] }, { markStale: true });
+    }
+
+    function removeStop(stopId) {
+      if (state.stops.length <= 1) return;
+      const filtered = state.stops.filter((s) => s.stop_id !== stopId);
+      const withRoles = assignDefaultRoles(filtered);
+      const dist = distributeUnlockedDays(withRoles, state.totalDays);
+      setState({ stops: dist.ok ? dist.stops : withRoles, routeNotices: [] }, { markStale: true });
+    }
+
+    function moveStop(index, delta) {
+      const target = index + delta;
+      if (target < 0 || target >= state.stops.length) return;
+      const nextStops = state.stops.map((s) => ({ ...s }));
+      const [moved] = nextStops.splice(index, 1);
+      nextStops.splice(target, 0, moved);
+      setState({ stops: assignDefaultRoles(nextStops), routeNotices: [] }, { markStale: true });
+    }
+
+    function addPickToCandidates(city, pick) {
+      if ((state.candidates || []).some((c) => c.place_id === pick.id)) return;
+      dispatchReducer({
+        type: "ADD_CUSTOM_PLACE",
+        payload: {
+          place_id: pick.id,
+          city,
+          name: pick.name,
+          local_name: pick.local_name || null,
+          category: pick.category,
+          est_hours: pick.est_hours,
+          queue_buffer_hours: pick.category === "food" ? 0.25 : 0.0,
+          slot_preferences: pick.slots || ["morning", "afternoon"],
+          indoor: Boolean(pick.indoor),
+          area_tag: pick.area || city,
+        },
+      });
+    }
+
+    function removeCandidate(placeId) {
+      setState(
+        {
+          candidates: (state.candidates || []).filter((c) => c.place_id !== placeId),
+          warnings: (state.warnings || []).filter((w) => w.targetId !== placeId),
+        },
+        { markStale: true }
+      );
+    }
+
+    function applyCountryPreset(andRunPlan = false) {
+      const cfg = getCountryConfig(state.country);
+      const rawStops = (cfg.presetCities || [cfg.defaultCity || cfg.cities[0]]).map((city, idx) => ({
+        stop_id: `s${idx + 1}`,
+        city,
+        role: "entry",
+        days: 1.0,
+        locked: false,
+        order: idx,
+      }));
+      const roleStops = assignDefaultRoles(rawStops);
+      const dist = distributeUnlockedDays(roleStops, cfg.defaultDays);
+      const stops = dist.ok ? dist.stops : roleStops;
+      const picks = [];
+      for (const s of stops) {
+        const cityPicks = (cfg.picks[s.city] || []).slice(0, 2);
+        for (const p of cityPicks) {
+          picks.push({
+            place_id: p.id,
+            city: s.city,
+            name: p.name,
+            local_name: p.local_name || null,
+            category: p.category,
+            must_visit: true,
+            is_custom: true,
+            pinned_day: null,
+            pinned_slot: null,
+            pinned_time_note: null,
+            est_hours: p.est_hours,
+            queue_buffer_hours: p.category === "food" ? 0.25 : 0.0,
+            slot_preferences: p.slots || ["morning", "afternoon"],
+            indoor: Boolean(p.indoor),
+            closed_weekdays: [],
+            time_window_hint: "09:00-20:00",
+            luggage_friendly: Boolean(p.indoor),
+            fallback_place_id: null,
+            area_tag: p.area || s.city,
+            sources: ["manual"],
+            lat: null,
+            lng: null,
+          });
+        }
+      }
+      setState(
+        {
+          totalDays: cfg.defaultDays,
+          stops,
+          activeTier: state.activeTier || "standard",
+          candidates: picks,
+          warnings: [],
+          routeNotices: [{ severity: "info", text: `已載入「${state.country}」經典多城路線與 ${picks.length} 個在地推薦景點美食。` }],
+        },
+        { markStale: true }
+      );
+      if (andRunPlan) runPlan();
+    }
+
+    function fillCurrentRoutePicksAndReplan() {
+      const cfg = getCountryConfig(state.country);
+      const existingIds = new Set((state.candidates || []).map((c) => c.place_id));
+      const additions = [];
+      for (const s of state.stops) {
+        const cityPicks = (cfg.picks[s.city] || []).slice(0, 2);
+        for (const p of cityPicks) {
+          if (existingIds.has(p.id)) continue;
+          existingIds.add(p.id);
+          additions.push({
+            place_id: p.id,
+            city: s.city,
+            name: p.name,
+            local_name: p.local_name || null,
+            category: p.category,
+            must_visit: true,
+            is_custom: true,
+            pinned_day: null,
+            pinned_slot: null,
+            pinned_time_note: null,
+            est_hours: p.est_hours,
+            queue_buffer_hours: p.category === "food" ? 0.25 : 0.0,
+            slot_preferences: p.slots || ["morning", "afternoon"],
+            indoor: Boolean(p.indoor),
+            closed_weekdays: [],
+            time_window_hint: "09:00-20:00",
+            luggage_friendly: Boolean(p.indoor),
+            fallback_place_id: null,
+            area_tag: p.area || s.city,
+            sources: ["manual"],
+            lat: null,
+            lng: null,
+          });
+        }
+      }
+      if (additions.length === 0) return;
+      setState(
+        {
+          candidates: [...(state.candidates || []), ...additions],
+          activeTier: state.activeTier || "standard",
+        },
+        { markStale: true }
+      );
+      runPlan();
+    }
+
+    /* 一鍵安排行程規劃：若尚未手動加入必去，自動帶入所選城市的精選景點美食並立即排程 */
+    function oneClickPlan() {
+      if ((state.candidates || []).length === 0) {
+        const cfg = getCountryConfig(state.country);
+        const autoPicks = [];
+        for (const s of state.stops) {
+          const cityPicks = (cfg.picks[s.city] || []).slice(0, 2);
+          for (const p of cityPicks) {
+            autoPicks.push({
+              place_id: p.id,
+              city: s.city,
+              name: p.name,
+              local_name: p.local_name || null,
+              category: p.category,
+              must_visit: true,
+              is_custom: true,
+              pinned_day: null,
+              pinned_slot: null,
+              pinned_time_note: null,
+              est_hours: p.est_hours,
+              queue_buffer_hours: p.category === "food" ? 0.25 : 0.0,
+              slot_preferences: p.slots || ["morning", "afternoon"],
+              indoor: Boolean(p.indoor),
+              closed_weekdays: [],
+              time_window_hint: "09:00-20:00",
+              luggage_friendly: Boolean(p.indoor),
+              fallback_place_id: null,
+              area_tag: p.area || s.city,
+              sources: ["manual"],
+              lat: null,
+              lng: null,
+            });
+          }
+        }
+        if (autoPicks.length > 0) {
+          setState(
+            {
+              candidates: autoPicks,
+              activeTier: state.activeTier || "standard",
+              routeNotices: [{ severity: "info", text: `已自動帶入 ${autoPicks.length} 個所選城市的精選景點與美食進行排程。` }],
+            },
+            { markStale: true }
+          );
+        }
+      }
+      runPlan();
+    }
+
+    /* 切換預算版本：若已有排程結果則即時切換檢視並同步更新文字行程導覽 */
+    function selectBudgetTier(tierKey) {
+      setState({ activeTier: tierKey });
+      if (state.lastPlanResponse) {
+        if (state.planIsStale) {
+          runPlan();
+        } else {
+          fetchNarrative(state.lastPlanResponse, tierKey);
+        }
+      }
+    }
+
+    /* 嚴格對齊 StudioPlanRequest（extra="forbid"） */
+    function buildPlanPayload() {
+      const cfg = getCountryConfig(state.country);
+      const stops = state.stops.map((s, idx) => ({
+        stop_id: String(s.stop_id || `s_${idx + 1}`),
+        city: String(s.city || "").trim() || `城市 ${idx + 1}`,
+        local_name: s.local_name ?? null,
+        role: normalizeRole(s.role),
+        days: Math.max(0.5, roundHalf(Number(s.days) || 0.5)),
+        locked: Boolean(s.locked),
+        order: idx,
+      }));
+
+      const candidates = (state.candidates || []).map((c) => {
+        const pinnedDay = c.pinned_day ? Math.max(1, Math.trunc(Number(c.pinned_day))) : null;
+        const pinnedSlot = pinnedDay && SLOT_ORDER.includes(c.pinned_slot) ? c.pinned_slot : null;
+        return {
+          place_id: String(c.place_id),
+          city: String(c.city || "").trim(),
+          name: String(c.name || "").trim(),
+          local_name: c.local_name ?? null,
+          category: CATEGORY_LABELS[c.category] ? c.category : "attraction",
+          must_visit: Boolean(c.must_visit),
+          is_custom: Boolean(c.is_custom),
+          pinned_day: pinnedDay,
+          pinned_slot: pinnedSlot,
+          pinned_time_note: c.pinned_time_note ? String(c.pinned_time_note).slice(0, 120) : null,
+          est_hours: Number.isFinite(Number(c.est_hours)) ? Math.max(0, Math.min(24, Number(c.est_hours))) : 1.5,
+          queue_buffer_hours: Number.isFinite(Number(c.queue_buffer_hours)) ? Math.max(0, Math.min(6, Number(c.queue_buffer_hours))) : 0.0,
+          slot_preferences: Array.isArray(c.slot_preferences) && c.slot_preferences.length
+            ? c.slot_preferences.filter((s) => SLOT_ORDER.includes(s))
+            : ["morning", "afternoon"],
+          indoor: Boolean(c.indoor ?? true),
+          closed_weekdays: Array.isArray(c.closed_weekdays) ? c.closed_weekdays : [],
+          time_window_hint: c.time_window_hint ?? null,
+          luggage_friendly: Boolean(c.luggage_friendly ?? false),
+          fallback_place_id: c.fallback_place_id ?? null,
+          area_tag: c.area_tag ?? null,
+          sources: Array.isArray(c.sources) ? c.sources : ["manual"],
+          lat: typeof c.lat === "number" ? c.lat : null,
+          lng: typeof c.lng === "number" ? c.lng : null,
+        };
+      });
+
+      return {
+        schema_version: "1.1",
+        studio_id: state.studio_id || "sb_01",
+        locale_profile: cfg.locale,
+        country: state.country || "日本",
+        total_days: Math.max(0.5, roundHalf(Number(state.totalDays) || 1.0)),
+        day_step: 0.5,
+        transport_mode: state.transportMode || "TRANSIT",
+        stops,
+        candidates,
+      };
+    }
+
+    function getCsrfHeaders() {
+      const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+      const headers = { "Content-Type": "application/json" };
+      if (token) headers["X-CSRF-Token"] = token;
+      return headers;
+    }
+
+    function inferPickChannel(sourceTag) {
+      const s = String(sourceTag || "");
+      if (/Tabelog|Retty|OpenRice|Foody|Wongnai|HungryGoWhere|Burpple|大眾點評|Tripadvisor|Naver Map|百名店|高分|3\.|4\./i.test(s)) {
+        return "reviews";
+      }
+      if (/CatchTable|小紅書|Blog|部落|Eater|網紅|嚴選/i.test(s)) {
+        return "influencer";
+      }
+      return "social_news";
+    }
+
+    /* 呼叫後端 Gemini 低階模型端點，內建記憶體快取與 AbortController 防競態覆寫 */
+    async function fetchNarrative(planData, tierKey) {
+      const cfg = getCountryConfig(state.country);
+      const cacheKey = JSON.stringify([
+        state.country,
+        tierKey,
+        state.searchPerspective || "local",
+        state.recChannel || "all",
+        state.stops.map((s) => `${s.city}:${s.days}:${s.role}`),
+        (state.candidates || []).map((c) => `${c.place_id}:${c.pinned_day || ""}:${c.pinned_slot || ""}`),
+      ]);
+      if (narrativeCache.has(cacheKey)) {
+        setState({ isNarrativeLoading: false, lastNarrative: narrativeCache.get(cacheKey) });
+        return;
+      }
+
+      if (narrativeAbortCtrl) narrativeAbortCtrl.abort();
+      narrativeAbortCtrl = new AbortController();
+      const { signal } = narrativeAbortCtrl;
+
+      const hints = [];
+      for (const s of state.stops) {
+        for (const p of cfg.picks[s.city] || []) {
+          hints.push({
+            name: p.name,
+            local_name: p.local_name || "",
+            address: p.address || "",
+            phone: p.phone || "",
+            map_url: p.map_url || "",
+            info_url: p.info_url || "",
+          });
+        }
+      }
+      setState({ isNarrativeLoading: true });
+      try {
+        const resp = await fetch("/api/studio/narrative", {
+          method: "POST",
+          headers: getCsrfHeaders(),
+          signal,
+          body: JSON.stringify({
+            country: state.country,
+            locale_profile: cfg.locale,
+            active_tier: tierKey,
+            search_perspective: state.searchPerspective || "local",
+            recommendation_channel: state.recChannel || "all",
+            stops: state.stops,
+            candidates: state.candidates,
+            place_hints: hints,
+            plan_response: planData,
+          }),
+        });
+        const data = await resp.json();
+        if (resp.status === 401 || resp.status === 403) {
+          setState({
+            isNarrativeLoading: false,
+            lastNarrative: {
+              source: "fallback_template",
+              model: "auth_required",
+              fallback_reason: "共用 Travel Planner 的 Gemini API 需先登入驗證，請先點右上角「Travel Planner 機票／住宿」登入後，再回來點「一鍵安排行程規劃」。",
+              summary_table: [],
+              daily_guides: [],
+              general_notes: [],
+            },
+          });
+          return;
+        }
+        if (resp.status === 429) {
+          setState({
+            isNarrativeLoading: false,
+            lastNarrative: {
+              source: "fallback_template",
+              model: "rate_limited",
+              fallback_reason: data.message || "請求過於頻繁，請稍候 1 分鐘後再試。",
+              summary_table: [],
+              daily_guides: [],
+              general_notes: [],
+            },
+          });
+          return;
+        }
+        if (resp.ok && data) {
+          if (narrativeCache.size > 24) narrativeCache.clear();
+          narrativeCache.set(cacheKey, data);
+        }
+        setState({ isNarrativeLoading: false, lastNarrative: resp.ok ? data : null });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        setState({ isNarrativeLoading: false });
+      }
+    }
+
+    async function runPlan() {
+      if (state.isLoading) return;
+      const targetTier = state.activeTier || "standard";
+      setState({ isLoading: true, lastError: null, activeTier: targetTier });
+      try {
+        const resp = await fetch("/api/studio/plan", {
+          method: "POST",
+          headers: getCsrfHeaders(),
+          body: JSON.stringify(buildPlanPayload()),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          setState({ isLoading: false, planIsStale: true, lastError: data });
+          return;
+        }
+        setState({
+          isLoading: false,
+          lastError: null,
+          lastPlanResponse: data,
+          planIsStale: false,
+        });
+        await fetchNarrative(data, targetTier);
+      } catch (err) {
+        setState({
+          isLoading: false,
+          planIsStale: true,
+          lastError: {
+            error: "NETWORK_ERROR",
+            errors: [{ field: "network", message: err instanceof Error ? err.message : "無法連線至後端服務" }],
+          },
+        });
+      }
+    }
+
+    function formatWarningText(w) {
+      const raw = String(w.message || "");
+      if (!raw || /\?{3,}/.test(raw)) {
+        return WARNING_FALLBACKS[w.code] || `[${w.code}] 請檢查欄位設定。`;
+      }
+      return raw;
+    }
+
+    function getPlaceNameById(placeId) {
+      if (!placeId) return "";
+      const found = (state.candidates || []).find((c) => c.place_id === placeId);
+      return found ? found.name : placeId;
+    }
+
+    /* 推算各城建議住宿晚數（總晚數 = max(1, round(totalDays) - 1)） */
+    function computeStayNights() {
+      const totalNights = Math.max(1, Math.round(state.totalDays) - 1);
+      const stops = state.stops || [];
+      if (stops.length === 0) return [];
+      const sumDays = Math.max(0.5, getStopsDaySum(stops));
+      const raw = stops.map((s) => ({
+        city: s.city,
+        role: s.role,
+        days: s.days,
+        exact: (s.days / sumDays) * totalNights,
+      }));
+      let allocated = 0;
+      const result = raw.map((r) => {
+        const n = Math.floor(r.exact);
+        allocated += n;
+        return { ...r, nights: n, frac: r.exact - n };
+      });
+      let rem = totalNights - allocated;
+      const byFrac = result.map((r, i) => ({ i, frac: r.frac })).sort((a, b) => b.frac - a.frac);
+      for (let k = 0; k < rem && k < byFrac.length; k++) {
+        result[byFrac[k].i].nights += 1;
+      }
+      return result;
+    }
+
+    function buildTravelPlannerBridgePrompt() {
+      const cfg = getCountryConfig(state.country);
+      const tierInfo = TIER_PROFILES_INFO[state.activeTier] || TIER_PROFILES_INFO.standard;
+      const firstCity = state.stops[0]?.city || "";
+      const lastCity = state.stops[state.stops.length - 1]?.city || firstCity;
+      const isOpenJaw = firstCity !== lastCity;
+      const stays = computeStayNights();
+      const stayText = stays.map((s) => `${s.city} ${s.days} 天（建議住 ${s.nights} 晚）`).join(" → ");
+      const entryAirport = cfg.airports?.[firstCity] || firstCity;
+      const exitAirport = cfg.airports?.[lastCity] || lastCity;
+      return [
+        `我已完成多城市動線規劃，請幫我依此路線比價機票與各城市住宿：`,
+        `- 國家與總天數：${state.country} ${state.totalDays} 天`,
+        `- 城市路線與天數：${stayText}`,
+        `- 建議機票進出：${isOpenJaw ? `不同點進出（${entryAirport} 入境 ／ ${exitAirport} 離境）` : `單點來回（${entryAirport}）`}`,
+        `- 預算版本：${tierInfo.fallbackLabel}（${cfg.currencyDaily[state.activeTier]}；住宿偏好：${tierInfo.hotelHint}）`,
+        `- 移動方式：${state.transportMode === "DRIVING" ? "自駕／包車" : "大眾運輸"}`,
+      ].join("\n");
+    }
+
+    /* ================= 渲染邏輯（全程使用安全 DOM API） ================= */
+
+    function renderTopbar() {
+      const badge = document.getElementById("staleBadge");
+      const btnPlan = document.getElementById("btnPlan");
+      if (state.isLoading) {
+        badge.textContent = "排程計算中…";
+        badge.className = "status-pill";
+        btnPlan.disabled = true;
+        btnPlan.textContent = "計算中…";
+      } else if (state.planIsStale) {
+        badge.textContent = state.lastPlanResponse ? "已微調・待重算" : "尚未產生行程";
+        badge.className = "status-pill stale";
+        btnPlan.disabled = false;
+        btnPlan.textContent = state.lastPlanResponse ? "重算三版本行程" : "產生三版本行程";
+      } else {
+        badge.textContent = "行程已同步";
+        badge.className = "status-pill fresh";
+        btnPlan.disabled = false;
+        btnPlan.textContent = "重新計算";
+      }
+    }
+
+    function renderSidebar() {
+      const cfg = getCountryConfig(state.country);
+      document.getElementById("countryLocaleBadge").textContent = cfg.locale;
+
+      // 1. 國家選擇膠囊
+      const countryChips = document.getElementById("countryChips");
+      countryChips.replaceChildren();
+      for (const cName of Object.keys(COUNTRY_CATALOG)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `chip ${cName === state.country ? "active" : ""}`;
+        btn.textContent = cName;
+        btn.onclick = () => selectCountry(cName);
+        countryChips.appendChild(btn);
+      }
+
+      document.getElementById("totalDaysDisplay").textContent = `${Math.round(state.totalDays)} 天`;
+      const manualToggle = document.getElementById("manualDaysToggle");
+      manualToggle.checked = Boolean(state.manualDaysMode);
+      const rangeWrap = document.getElementById("totalDaysRangeWrap");
+      const manualWrap = document.getElementById("totalDaysManualWrap");
+      rangeWrap.classList.toggle("hidden", Boolean(state.manualDaysMode));
+      manualWrap.classList.toggle("hidden", !state.manualDaysMode);
+
+      const rangeEl = document.getElementById("totalDaysRange");
+      const clampedRange = Math.max(2, Math.min(8, Math.round(state.totalDays)));
+      if (document.activeElement !== rangeEl) rangeEl.value = String(clampedRange);
+
+      const totalInput = document.getElementById("totalDaysInput");
+      if (document.activeElement !== totalInput) totalInput.value = String(Math.round(state.totalDays));
+      document.getElementById("transportModeSelect").value = state.transportMode || "TRANSIT";
+
+      // 2. 該國熱門城市快捷加入
+      const quickCityChips = document.getElementById("quickCityChips");
+      quickCityChips.replaceChildren();
+      const existingCities = new Set(state.stops.map((s) => s.city));
+      for (const city of cfg.cities) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const already = existingCities.has(city);
+        btn.className = `chip ${already ? "active" : ""}`;
+        btn.textContent = already ? `✓ ${city}` : `＋ ${city}`;
+        btn.onclick = () => {
+          if (!already) addCityToRoute(city);
+        };
+        quickCityChips.appendChild(btn);
+      }
+
+      // 天數平衡摘要
+      const sumDays = getStopsDaySum(state.stops);
+      const diff = roundHalf(sumDays - state.totalDays);
+      const balanceCard = document.getElementById("balanceCard");
+      balanceCard.replaceChildren();
+      if (Math.abs(diff) < 1e-6) {
+        balanceCard.className = "balance-card";
+        const label = document.createElement("span");
+        label.textContent = "各城天數分配合計";
+        const val = document.createElement("strong");
+        val.textContent = `${sumDays.toFixed(1)} / ${state.totalDays.toFixed(1)} 天（剛好吻合）`;
+        balanceCard.append(label, val);
+      } else {
+        balanceCard.className = "balance-card warn";
+        const label = document.createElement("span");
+        const sign = diff > 0 ? `+${diff.toFixed(1)}` : diff.toFixed(1);
+        label.textContent = `合計 ${sumDays.toFixed(1)} / ${state.totalDays.toFixed(1)} 天（差 ${sign} 天）`;
+        const fixBtn = document.createElement("button");
+        fixBtn.type = "button";
+        fixBtn.className = "btn-accent btn-sm";
+        fixBtn.textContent = "自動平衡";
+        fixBtn.onclick = autoAllocateDays;
+        balanceCard.append(label, fixBtn);
+      }
+
+      // 路線提示
+      const noticesBox = document.getElementById("routeNoticesBox");
+      noticesBox.replaceChildren();
+      for (const n of state.routeNotices || []) {
+        const div = document.createElement("div");
+        div.className = `warning-chip ${n.severity === "info" ? "info" : ""}`;
+        div.textContent = n.text;
+        noticesBox.appendChild(div);
+      }
+
+      // 多城市站點卡片
+      const stopList = document.getElementById("stopList");
+      stopList.replaceChildren();
+      state.stops.forEach((stop, idx) => {
+        const card = document.createElement("div");
+        card.className = "stop-item";
+
+        const topRow = document.createElement("div");
+        topRow.className = "stop-row";
+
+        const num = document.createElement("span");
+        num.className = "stop-num";
+        num.textContent = String(idx + 1);
+
+        const cityInput = document.createElement("input");
+        cityInput.className = "stop-city-input";
+        cityInput.value = stop.city;
+        cityInput.placeholder = "城市名稱";
+        cityInput.onchange = () => {
+          const val = cityInput.value.trim();
+          if (val) updateStop(stop.stop_id, { city: val });
+          else cityInput.value = stop.city;
+        };
+
+        const roleSelect = document.createElement("select");
+        roleSelect.setAttribute("aria-label", "站點角色");
+        if (state.stops.length === 1) {
+          roleSelect.add(new Option("入境／離境（同點）", "entry", false, true));
+          roleSelect.disabled = true;
+        } else {
+          for (const opt of ROLE_OPTIONS) {
+            roleSelect.add(new Option(opt.label, opt.value, false, stop.role === opt.value));
+          }
+          roleSelect.onchange = () => updateStop(stop.stop_id, { role: roleSelect.value });
+        }
+
+        topRow.append(num, cityInput, roleSelect);
+
+        const bottomRow = document.createElement("div");
+        bottomRow.className = "stop-row";
+
+        const stepper = document.createElement("div");
+        stepper.className = "stepper";
+
+        const btnM = document.createElement("button");
+        btnM.type = "button";
+        btnM.textContent = "−";
+        btnM.disabled = stop.days <= 0.5;
+        btnM.onclick = () => updateStop(stop.stop_id, { days: Math.max(0.5, roundHalf(stop.days - 0.5)) });
+
+        const dayIn = document.createElement("input");
+        dayIn.type = "number";
+        dayIn.step = "0.5";
+        dayIn.min = "0.5";
+        dayIn.value = String(stop.days);
+        dayIn.onchange = () => {
+          const d = roundHalf(Number(dayIn.value));
+          updateStop(stop.stop_id, { days: Number.isFinite(d) && d >= 0.5 ? d : 0.5 });
+        };
+
+        const btnP = document.createElement("button");
+        btnP.type = "button";
+        btnP.textContent = "＋";
+        btnP.onclick = () => updateStop(stop.stop_id, { days: roundHalf(stop.days + 0.5) });
+
+        stepper.append(btnM, dayIn, btnP);
+
+        const unit = document.createElement("span");
+        unit.className = "muted";
+        unit.textContent = "天";
+
+        const lockLabel = document.createElement("label");
+        lockLabel.className = "lock-label";
+        const lockCb = document.createElement("input");
+        lockCb.type = "checkbox";
+        lockCb.checked = Boolean(stop.locked);
+        lockCb.onchange = () => updateStop(stop.stop_id, { locked: lockCb.checked });
+        const lockTxt = document.createElement("span");
+        lockTxt.textContent = "鎖定";
+        lockLabel.append(lockCb, lockTxt);
+
+        const spacer = document.createElement("span");
+        spacer.style.marginLeft = "auto";
+
+        const btnUp = document.createElement("button");
+        btnUp.type = "button";
+        btnUp.className = "btn-ghost";
+        btnUp.textContent = "↑";
+        btnUp.disabled = idx === 0;
+        btnUp.onclick = () => moveStop(idx, -1);
+
+        const btnDown = document.createElement("button");
+        btnDown.type = "button";
+        btnDown.className = "btn-ghost";
+        btnDown.textContent = "↓";
+        btnDown.disabled = idx === state.stops.length - 1;
+        btnDown.onclick = () => moveStop(idx, 1);
+
+        const btnDel = document.createElement("button");
+        btnDel.type = "button";
+        btnDel.className = "btn-danger-ghost";
+        btnDel.textContent = "刪除";
+        btnDel.disabled = state.stops.length <= 1;
+        btnDel.onclick = () => removeStop(stop.stop_id);
+
+        bottomRow.append(stepper, unit, lockLabel, spacer, btnUp, btnDown, btnDel);
+        card.append(topRow, bottomRow);
+        stopList.appendChild(card);
+      });
+
+      // 同步必去城市選單
+      const citySelect = document.getElementById("customCitySelect");
+      const prevVal = citySelect.value;
+      citySelect.replaceChildren();
+      const uniqueCities = [...new Set(state.stops.map((s) => s.city).filter(Boolean))];
+      for (const c of uniqueCities) {
+        citySelect.add(new Option(c, c, false, c === prevVal));
+      }
+      if (!uniqueCities.includes(prevVal) && uniqueCities.length > 0) {
+        citySelect.value = uniqueCities[0];
+      }
+
+      // 3. 候選必去清單
+      const candidates = state.candidates || [];
+      document.getElementById("candidateCountBadge").textContent = `${candidates.length} 項`;
+
+      const warningsBox = document.getElementById("warningsBox");
+      warningsBox.replaceChildren();
+      for (const w of state.warnings || []) {
+        const div = document.createElement("div");
+        div.className = `warning-chip ${w.severity === "info" ? "info" : ""}`;
+        div.textContent = formatWarningText(w);
+        warningsBox.appendChild(div);
+      }
+
+      const candList = document.getElementById("candidateList");
+      candList.replaceChildren();
+      if (candidates.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "尚未加入必去項目，可從右側「精選景點與美食建議」一鍵加入。";
+        candList.appendChild(empty);
+        return;
+      }
+
+      const maxDay = Math.max(1, Math.ceil(roundHalf(state.totalDays || 1)));
+      for (const c of candidates) {
+        const item = document.createElement("div");
+        item.className = "candidate-item";
+
+        const top = document.createElement("div");
+        top.className = "candidate-top";
+
+        const nameRow = document.createElement("div");
+        nameRow.className = "candidate-name-row";
+
+        const cityTag = document.createElement("span");
+        cityTag.className = "mini-tag city";
+        cityTag.textContent = c.city;
+
+        const nameEl = document.createElement("span");
+        nameEl.textContent = c.name;
+
+        const catTag = document.createElement("span");
+        catTag.className = `mini-tag ${c.category === "food" || c.category === "cafe" ? "food" : ""}`;
+        catTag.textContent = `${CATEGORY_LABELS[c.category] || c.category}・${c.est_hours}h`;
+
+        nameRow.append(cityTag, nameEl, catTag);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn-danger-ghost";
+        delBtn.textContent = "移除";
+        delBtn.onclick = () => removeCandidate(c.place_id);
+
+        top.append(nameRow, delBtn);
+
+        const pinGrid = document.createElement("div");
+        pinGrid.className = "pin-grid";
+
+        const daySelect = document.createElement("select");
+        daySelect.add(new Option("自動安排天數", ""));
+        for (let d = 1; d <= maxDay; d++) {
+          daySelect.add(new Option(`手排 Day ${d}`, String(d), false, c.pinned_day === d));
+        }
+        if (c.pinned_day && c.pinned_day > maxDay) {
+          daySelect.add(new Option(`Day ${c.pinned_day}（超範圍）`, String(c.pinned_day), false, true));
+        }
+
+        const slotSelect = document.createElement("select");
+        slotSelect.add(new Option("自動安排時段", ""));
+        for (const sk of SLOT_ORDER) {
+          slotSelect.add(new Option(`時段：${SLOT_LABELS[sk]}`, sk, false, c.pinned_slot === sk));
+        }
+
+        const noteIn = document.createElement("input");
+        noteIn.placeholder = "手排備註（如：18:30 已訂位）";
+        noteIn.value = c.pinned_time_note || "";
+        noteIn.disabled = !c.pinned_day;
+
+        const commitPin = () => {
+          const dVal = daySelect.value ? Number(daySelect.value) : "";
+          if (!dVal) {
+            slotSelect.value = "";
+            noteIn.value = "";
+          }
+          dispatchReducer({
+            type: "PIN_CANDIDATE_SLOT",
+            payload: {
+              placeId: c.place_id,
+              pinnedDay: dVal,
+              pinnedSlot: dVal ? (slotSelect.value || null) : null,
+              pinnedTimeNote: dVal ? noteIn.value : "",
+            },
+          });
+        };
+
+        daySelect.onchange = commitPin;
+        slotSelect.onchange = commitPin;
+        noteIn.onchange = commitPin;
+
+        pinGrid.append(daySelect, slotSelect, noteIn);
+        item.append(top, pinGrid);
+        candList.appendChild(item);
+      }
+    }
+
+    function renderRecommendations() {
+      const cfg = getCountryConfig(state.country);
+      const routeCities = [...new Set(state.stops.map((s) => s.city))];
+      document.getElementById("recHeading").textContent = `${state.country}（${routeCities.join("・")}）景點與美食建議`;
+
+      // 更新 Locale Search Profile 視角資訊
+      const isLocal = state.searchPerspective !== "tw_tourist";
+      const sp = cfg.searchProfile;
+      document.getElementById("btnPerspectiveLocal").classList.toggle("active", isLocal);
+      document.getElementById("btnPerspectiveTw").classList.toggle("active", !isLocal);
+      document.getElementById("profileSourceTitle").textContent = isLocal
+        ? `在地人視角（${cfg.locale} 當地社群平台）：${sp.localPlatforms}`
+        : `台灣觀光客視角：${sp.twPlatforms}`;
+      document.getElementById("profileSourceDetail").textContent = isLocal
+        ? sp.localLangStrategy
+        : "以繁體中文搜尋台灣旅人實測心得，側重中文菜單、交通教學與符合台灣人口味。";
+
+      const filterBar = document.getElementById("recFilterChips");
+      filterBar.replaceChildren();
+      const filters = [
+        { key: "all", label: "全部" },
+        { key: "attraction", label: "景點" },
+        { key: "food", label: "美食" },
+        { key: "cafe", label: "咖啡廳" },
+        { key: "shopping", label: "購物" },
+      ];
+      for (const f of filters) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `chip ${state.recFilter === f.key ? "active" : ""}`;
+        btn.textContent = f.label;
+        btn.onclick = () => setState({ recFilter: f.key });
+        filterBar.appendChild(btn);
+      }
+
+      const channelBar = document.getElementById("channelFilterChips");
+      channelBar.replaceChildren();
+      const channels = [
+        { key: "all", label: "全部來源" },
+        { key: "reviews", label: "網路評價" },
+        { key: "influencer", label: "網紅推薦" },
+        { key: "social_news", label: "社群／新聞" },
+      ];
+      for (const ch of channels) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `chip ${state.recChannel === ch.key ? "active" : ""}`;
+        btn.textContent = ch.label;
+        btn.onclick = () => setState({ recChannel: ch.key });
+        channelBar.appendChild(btn);
+      }
+
+      const grid = document.getElementById("recGrid");
+      grid.replaceChildren();
+
+      const addedIds = new Set((state.candidates || []).map((c) => c.place_id));
+      const allItems = [];
+      for (const city of routeCities) {
+        for (const p of cfg.picks[city] || []) {
+          const matchCat = state.recFilter === "all" || p.category === state.recFilter;
+          const matchCh = state.recChannel === "all" || inferPickChannel(p.sourceTag) === state.recChannel;
+          if (matchCat && matchCh) {
+            allItems.push({ city, pick: p });
+          }
+        }
+      }
+      const items = allItems.slice(0, 12);
+      const recHint = document.getElementById("recCountHint");
+      if (recHint) {
+        recHint.textContent = `已依所選城市整理 ${items.length} 項精選景點與美食（單頁上限 12 項，保留原文店名供座標查詢）。`;
+      }
+
+      if (items.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.style.gridColumn = "1 / -1";
+        empty.textContent = "目前所選城市與分類暫無內建推薦，您可直接在左側「個人必去」手動輸入想去的景點或餐廳。";
+        grid.appendChild(empty);
+        return;
+      }
+
+      for (const { city, pick } of items) {
+        const card = document.createElement("div");
+        card.className = "rec-card";
+
+        const top = document.createElement("div");
+        const tags = document.createElement("div");
+        tags.style.display = "flex";
+        tags.style.gap = "5px";
+        tags.style.flexWrap = "wrap";
+        tags.style.marginBottom = "5px";
+
+        const cTag = document.createElement("span");
+        cTag.className = "mini-tag city";
+        cTag.textContent = city;
+
+        const catTag = document.createElement("span");
+        catTag.className = `mini-tag ${pick.category === "food" || pick.category === "cafe" ? "food" : ""}`;
+        catTag.textContent = CATEGORY_LABELS[pick.category] || pick.category;
+
+        const hrTag = document.createElement("span");
+        hrTag.className = "mini-tag";
+        hrTag.textContent = `${pick.est_hours}h`;
+
+        tags.append(cTag, catTag, hrTag);
+        if (pick.indoor) {
+          const rTag = document.createElement("span");
+          rTag.className = "mini-tag";
+          rTag.textContent = "雨備";
+          tags.appendChild(rTag);
+        }
+
+        if (pick.sourceTag) {
+          const sTag = document.createElement("span");
+          sTag.className = "mini-tag";
+          sTag.textContent = isLocal ? pick.sourceTag : "台灣熱門推薦";
+          tags.appendChild(sTag);
+        }
+
+        const title = document.createElement("div");
+        title.className = "rec-title";
+        title.textContent = pick.name;
+
+        top.append(tags, title);
+        if (pick.local_name) {
+          const localEl = document.createElement("div");
+          localEl.className = "local-name-sub";
+          localEl.textContent = `原文：${pick.local_name}`;
+          top.appendChild(localEl);
+        }
+
+        const desc = document.createElement("div");
+        desc.className = "rec-desc";
+        desc.textContent = pick.desc;
+
+        top.appendChild(desc);
+
+        const footer = document.createElement("div");
+        footer.className = "rec-footer";
+
+        const area = document.createElement("span");
+        area.className = "muted";
+        area.textContent = pick.area ? `區域：${pick.area}` : "";
+
+        const isAdded = addedIds.has(pick.id);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = isAdded ? "btn-ghost" : "btn-soft";
+        btn.textContent = isAdded ? "✓ 已加入必去" : "＋ 加入行程";
+        btn.disabled = isAdded;
+        btn.onclick = () => addPickToCandidates(city, pick);
+
+        footer.append(area, btn);
+        card.append(top, footer);
+        grid.appendChild(card);
+      }
+    }
+
+    function renderTierSection() {
+      const cfg = getCountryConfig(state.country);
+      const data = state.lastPlanResponse;
+      const metricsRow = document.getElementById("metricsRow");
+      const tierGrid = document.getElementById("tierGrid");
+
+      if (data && data.health_summary) {
+        metricsRow.classList.remove("hidden");
+        metricsRow.replaceChildren();
+        const h = data.health_summary;
+        const boxes = [
+          { label: "行程健檢評等", val: `${h.grade || "-"}（${h.score ?? "-"} 分）` },
+          { label: "雨備覆蓋率", val: `${Math.round((Number(h.rain_ready_coverage) || 0) * 100)}%` },
+          { label: "待確認營業時間", val: `${h.unverified_hours_count ?? 0} 處` },
+          { label: "排程衝突數", val: `${h.conflict_count ?? 0} 項` },
+        ];
+        for (const b of boxes) {
+          const box = document.createElement("div");
+          box.className = "metric-box";
+          const l = document.createElement("div");
+          l.className = "metric-label";
+          l.textContent = b.label;
+          const v = document.createElement("div");
+          v.className = "metric-val";
+          v.textContent = b.val;
+          box.append(l, v);
+          metricsRow.appendChild(box);
+        }
+      } else {
+        metricsRow.classList.add("hidden");
+      }
+
+      tierGrid.replaceChildren();
+      for (const tierKey of ["budget", "standard", "luxury"]) {
+        const info = TIER_PROFILES_INFO[tierKey];
+        const plan = data?.plans?.[tierKey];
+        const isChecked = state.activeTier === tierKey;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.role = "radio";
+        btn.setAttribute("aria-checked", String(isChecked));
+        btn.className = `tier-card ${isChecked ? "active" : ""}`;
+
+        const top = document.createElement("div");
+        top.className = "tier-top";
+
+        const checkRow = document.createElement("div");
+        checkRow.className = "tier-check-row";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "tier-checkbox";
+        cb.checked = isChecked;
+        cb.tabIndex = -1;
+        cb.setAttribute("aria-hidden", "true");
+
+        const name = document.createElement("span");
+        name.className = "tier-name";
+        name.textContent = plan?.label || info.fallbackLabel;
+
+        checkRow.append(cb, name);
+
+        const price = document.createElement("span");
+        price.className = "tier-price";
+        price.textContent = cfg.currencyDaily[tierKey] || "";
+
+        top.append(checkRow, price);
+
+        const pace = document.createElement("div");
+        pace.className = "tier-meta";
+        pace.textContent = `交通：${info.pace}`;
+
+        const dining = document.createElement("div");
+        dining.className = "tier-meta";
+        dining.textContent = `餐飲：${info.dining}`;
+
+        btn.append(top, pace, dining);
+        btn.onclick = () => selectBudgetTier(tierKey);
+        tierGrid.appendChild(btn);
+      }
+
+      const activeInfo = state.activeTier ? TIER_PROFILES_INFO[state.activeTier] : TIER_PROFILES_INFO.standard;
+      document.getElementById("tierSummaryPill").textContent = `目前選擇：${activeInfo.fallbackLabel}`;
+      const oneClickHeading = document.getElementById("oneClickHeading");
+      if (oneClickHeading) {
+        oneClickHeading.textContent = `已選擇「${activeInfo.fallbackLabel}」— 點擊一鍵安排行程規劃`;
+      }
+    }
+
+    function renderPlanDetails() {
+      const staleBanner = document.getElementById("staleBanner");
+      const apiErrorBox = document.getElementById("apiErrorBox");
+      const emptyCard = document.getElementById("emptyPreviewCard");
+      const luggageCard = document.getElementById("luggageCard");
+      const conflictsCard = document.getElementById("conflictsCard");
+      const itineraryCard = document.getElementById("itineraryCard");
+      const handoffCard = document.getElementById("handoffCard");
+
+      staleBanner.classList.toggle("hidden", !(state.planIsStale && state.lastPlanResponse));
+
+      apiErrorBox.replaceChildren();
+      if (state.lastError) {
+        apiErrorBox.classList.remove("hidden");
+        const title = document.createElement("strong");
+        title.textContent = `排程請求失敗（${state.lastError.error || "ERROR"}）`;
+        apiErrorBox.appendChild(title);
+        const ul = document.createElement("ul");
+        ul.style.margin = "6px 0 0 18px";
+        ul.style.padding = "0";
+        for (const e of state.lastError.errors || []) {
+          const li = document.createElement("li");
+          li.textContent = `${e.field || "欄位"}：${e.message || "格式錯誤"}`;
+          ul.appendChild(li);
+        }
+        apiErrorBox.appendChild(ul);
+      } else {
+        apiErrorBox.classList.add("hidden");
+      }
+
+      const data = state.lastPlanResponse;
+      if (!data || !data.plans || !state.activeTier) {
+        emptyCard.classList.remove("hidden");
+        luggageCard.classList.add("hidden");
+        conflictsCard.classList.add("hidden");
+        itineraryCard.classList.add("hidden");
+        handoffCard.classList.add("hidden");
+        return;
+      }
+
+      emptyCard.classList.add("hidden");
+      itineraryCard.classList.remove("hidden");
+      handoffCard.classList.remove("hidden");
+
+      const btnFill = document.getElementById("btnFillPicksAndReplan");
+      btnFill.classList.toggle("hidden", (state.candidates || []).length > 0);
+
+      const cfg = getCountryConfig(state.country);
+      const selectedPlan = data.plans[state.activeTier] || data.plans.standard;
+
+      // 邊界緩衝與跨城交通行李
+      const boundaryStrip = document.getElementById("boundaryStrip");
+      boundaryStrip.replaceChildren();
+      if (selectedPlan?.boundary_shells) {
+        const arr = document.createElement("span");
+        arr.className = "mini-tag city";
+        arr.textContent = `入境緩衝：${selectedPlan.boundary_shells.arrival_half_day?.city || "-"}`;
+        const dep = document.createElement("span");
+        dep.className = "mini-tag city";
+        dep.textContent = `離境緩衝：${selectedPlan.boundary_shells.departure_half_day?.city || "-"}`;
+        boundaryStrip.append(arr, dep);
+      }
+
+      const segments = data.luggage_segments || [];
+      const luggageList = document.getElementById("luggageList");
+      luggageList.replaceChildren();
+      if (segments.length > 0) {
+        luggageCard.classList.remove("hidden");
+        for (const seg of segments) {
+          const legCard = document.createElement("div");
+          legCard.className = "leg-card";
+
+          const head = document.createElement("div");
+          head.className = "leg-head";
+          head.textContent = `Day ${seg.day_index}・${seg.from_city} → ${seg.to_city}（行李緩衝 ${seg.luggage_buffer_hours}h）`;
+
+          const railKey = `${seg.from_city}->${seg.to_city}`;
+          const railHint = cfg.railHints?.[railKey];
+          const detail1 = document.createElement("div");
+          detail1.className = "leg-detail";
+          detail1.textContent = railHint
+            ? `建議跨城交通：${railHint}`
+            : `建議跨城交通：${state.transportMode === "DRIVING" ? "自駕或專車點對點移動" : "城際鐵路／高速巴士"}`;
+
+          const detail2 = document.createElement("div");
+          detail2.className = "leg-detail";
+          detail2.textContent = `${STRATEGY_LABELS[seg.strategy] || seg.strategy}：${seg.note}`;
+
+          legCard.append(head, detail1, detail2);
+          luggageList.appendChild(legCard);
+        }
+      } else {
+        luggageCard.classList.add("hidden");
+      }
+
+      // 衝突與提醒
+      const conflicts = data.conflicts || [];
+      const conflictsList = document.getElementById("conflictsList");
+      conflictsList.replaceChildren();
+      if (conflicts.length > 0) {
+        conflictsCard.classList.remove("hidden");
+        document.getElementById("conflictBadge").textContent = `${conflicts.length} 項提醒`;
+        for (const c of conflicts) {
+          const chip = document.createElement("div");
+          chip.className = `warning-chip ${c.severity === "info" ? "info" : ""}`;
+          const parts = [];
+          if (c.day) parts.push(`Day ${c.day}`);
+          if (c.place_id) parts.push(getPlaceNameById(c.place_id));
+          const detail = c.message || c.drop_reason || c.why_picked || c.code;
+          chip.textContent = `${parts.length ? `${parts.join("・")}：` : ""}${detail}`;
+          conflictsList.appendChild(chip);
+        }
+      } else {
+        conflictsCard.classList.add("hidden");
+      }
+
+      // 每日行程明細
+      document.getElementById("activeTierHeading").textContent = `${selectedPlan?.label || "每日行程"}・景點與美食時間軸`;
+      document.getElementById("activeTierSub").textContent = `${state.country}・共 ${(selectedPlan?.days || []).length} 天`;
+
+      const dayList = document.getElementById("dayList");
+      dayList.replaceChildren();
+      for (const dayPlan of selectedPlan?.days || []) {
+        const card = document.createElement("article");
+        card.className = "day-card";
+
+        const header = document.createElement("div");
+        header.className = "day-header";
+
+        const left = document.createElement("div");
+        left.className = "day-title-wrap";
+
+        const badge = document.createElement("span");
+        badge.className = "day-badge";
+        badge.textContent = `Day ${dayPlan.day}`;
+
+        const city = document.createElement("span");
+        city.className = "day-city";
+        city.textContent = dayPlan.city;
+
+        const dateEl = document.createElement("span");
+        dateEl.className = "muted";
+        dateEl.textContent = `${dayPlan.date}（${WEEKDAY_LABELS[dayPlan.weekday] || ""}）`;
+
+        left.append(badge, city, dateEl);
+        header.appendChild(left);
+
+        const body = document.createElement("div");
+        body.className = "day-body";
+
+        let hasAny = false;
+        const slots = dayPlan.slots || {};
+        for (const sk of SLOT_ORDER) {
+          const acts = Array.isArray(slots[sk]) ? slots[sk] : [];
+          if (acts.length === 0) continue;
+          hasAny = true;
+
+          const row = document.createElement("div");
+          row.className = "slot-row";
+
+          const lbl = document.createElement("div");
+          lbl.className = "slot-label";
+          lbl.textContent = SLOT_LABELS[sk] || sk;
+
+          const wrap = document.createElement("div");
+          wrap.className = "slot-items";
+
+          for (const act of acts) {
+            const actCard = document.createElement("div");
+            const isFood = act.category === "food" || act.category === "cafe";
+            actCard.className = `act-card ${isFood ? "is-food" : ""}`;
+
+            const top = document.createElement("div");
+            top.className = "act-top";
+
+            const name = document.createElement("span");
+            name.className = "act-name";
+            name.textContent = act.name;
+
+            const tag = document.createElement("span");
+            tag.className = `mini-tag ${isFood ? "food" : ""}`;
+            tag.textContent = `${CATEGORY_LABELS[act.category] || act.category}・${act.duration_hours} 小時`;
+
+            top.append(name, tag);
+            actCard.appendChild(top);
+
+            if (act.transit_to_next) {
+              const sub1 = document.createElement("div");
+              sub1.className = "act-sub";
+              sub1.textContent = `市區交通銜接：${act.transit_to_next}`;
+              actCard.appendChild(sub1);
+            }
+            if (act.why_picked) {
+              const sub2 = document.createElement("div");
+              sub2.className = "act-sub";
+              sub2.textContent = act.why_picked;
+              actCard.appendChild(sub2);
+            }
+
+            wrap.appendChild(actCard);
+          }
+
+          row.append(lbl, wrap);
+          body.appendChild(row);
+        }
+
+        if (!hasAny) {
+          const emptyDay = document.createElement("div");
+          emptyDay.className = "muted";
+          emptyDay.style.textAlign = "center";
+          emptyDay.style.padding = "10px 0";
+          emptyDay.textContent = "此日為自由探索時段，可從上方「精選景點與美食建議」加入此城市的必去清單。";
+          body.appendChild(emptyDay);
+        }
+
+        if (Array.isArray(dayPlan.rain_fallback_ids) && dayPlan.rain_fallback_ids.length > 0) {
+          const rain = document.createElement("div");
+          rain.className = "rain-note";
+          rain.textContent = `當日雨天備案：${dayPlan.rain_fallback_ids.map(getPlaceNameById).join("、")}`;
+          body.appendChild(rain);
+        }
+
+        card.append(header, body);
+        dayList.appendChild(card);
+      }
+
+      document.getElementById("resultJson").textContent = JSON.stringify(data, null, 2);
+    }
+
+    function renderHandoffBridge() {
+      const box = document.getElementById("handoffBox");
+      box.replaceChildren();
+
+      const cfg = getCountryConfig(state.country);
+      const tierInfo = TIER_PROFILES_INFO[state.activeTier] || TIER_PROFILES_INFO.standard;
+      const firstCity = state.stops[0]?.city || "";
+      const lastCity = state.stops[state.stops.length - 1]?.city || firstCity;
+      const isOpenJaw = firstCity !== lastCity;
+      const entryAirport = cfg.airports?.[firstCity] || `${firstCity} 主要機場`;
+      const exitAirport = cfg.airports?.[lastCity] || `${lastCity} 主要機場`;
+
+      const flightLine = document.createElement("div");
+      flightLine.style.fontSize = "13.5px";
+      const flightStrong = document.createElement("strong");
+      flightStrong.textContent = isOpenJaw ? "建議機票結構：不同點進出（Open-Jaw）" : "建議機票結構：單點來回";
+      const flightDetail = document.createElement("div");
+      flightDetail.className = "muted";
+      flightDetail.textContent = isOpenJaw
+        ? `去程入境「${entryAirport}」→ 回程自「${exitAirport}」離境，可省下折返車程與交通費。`
+        : `於「${entryAirport}」同點進出，適合放射狀或單城深度漫遊。`;
+      flightLine.append(flightStrong, flightDetail);
+
+      const stays = computeStayNights();
+      const table = document.createElement("table");
+      table.className = "handoff-table";
+      const thead = document.createElement("thead");
+      const headRow = document.createElement("tr");
+      for (const h of ["城市", "停留天數", "建議入住晚數", "對應預算住宿風格"]) {
+        const th = document.createElement("th");
+        th.textContent = h;
+        headRow.appendChild(th);
+      }
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+
+      const tbody = document.createElement("tbody");
+      for (const s of stays) {
+        const tr = document.createElement("tr");
+        const cells = [
+          s.city,
+          `${s.days.toFixed(1)} 天`,
+          s.nights > 0 ? `${s.nights} 晚` : "當日往返／免過夜",
+          tierInfo.hotelHint,
+        ];
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+
+      box.append(flightLine, table);
+    }
+
+    function renderNarrativeCard() {
+      const card = document.getElementById("narrativeCard");
+      const badge = document.getElementById("narrativeSourceBadge");
+      const body = document.getElementById("narrativeBody");
+      const data = state.lastPlanResponse;
+
+      if (!data || (!state.isNarrativeLoading && !state.lastNarrative)) {
+        card.classList.add("hidden");
+        return;
+      }
+
+      card.classList.remove("hidden");
+      body.replaceChildren();
+
+      if (state.isNarrativeLoading) {
+        badge.textContent = "Gemini 撰寫中…";
+        badge.className = "status-pill";
+        const loading = document.createElement("div");
+        loading.className = "muted";
+        loading.textContent = "正在整理簡易行程表、每日詳細文字動線、交通與景點美食聯絡資訊…";
+        body.appendChild(loading);
+        return;
+      }
+
+      const nar = state.lastNarrative;
+      if (!nar) return;
+
+      const isLive = nar.source === "gemini_live";
+      badge.textContent = isLive
+        ? `Gemini 即時生成（${nar.model || "flash-lite"}）`
+        : `本機快速範本（設定 GEMINI_API_KEY 即啟用 ${nar.model || "flash-lite"}）`;
+      badge.className = `status-pill ${isLive ? "fresh" : ""}`;
+
+      if (!isLive && nar.fallback_reason) {
+        const note = document.createElement("div");
+        note.className = "warning-chip info";
+        note.textContent = nar.fallback_reason;
+        body.appendChild(note);
+      }
+
+      // 1. 簡易行程安排表
+      if (Array.isArray(nar.summary_table) && nar.summary_table.length > 0) {
+        const h3 = document.createElement("h3");
+        h3.className = "editorial-h3";
+        h3.textContent = "一、簡易行程安排表";
+        body.appendChild(h3);
+
+        const wrap = document.createElement("div");
+        wrap.className = "table-wrap";
+        const table = document.createElement("table");
+        table.className = "summary-table";
+
+        const thead = document.createElement("thead");
+        const hr = document.createElement("tr");
+        for (const col of ["天數", "日期／城市", "早上", "午餐", "下午", "晚餐與夜間", "交通重點"]) {
+          const th = document.createElement("th");
+          th.textContent = col;
+          hr.appendChild(th);
+        }
+        thead.appendChild(hr);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        for (const row of nar.summary_table) {
+          const tr = document.createElement("tr");
+          const vals = [
+            row.day || "",
+            `${row.date || ""} ${row.city || ""}`.trim(),
+            row.morning || "自由散策",
+            row.lunch || "彈性用餐",
+            row.afternoon || "自由散策",
+            row.dinner_night || "彈性用餐",
+            row.transport_focus || "",
+          ];
+          for (const v of vals) {
+            const td = document.createElement("td");
+            td.textContent = v;
+            tr.appendChild(td);
+          }
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        body.appendChild(wrap);
+      }
+
+      // 2. 每日詳細文字行程、交通指南、注意點與景點美食聯絡資訊
+      if (Array.isArray(nar.daily_guides) && nar.daily_guides.length > 0) {
+        const h3 = document.createElement("h3");
+        h3.className = "editorial-h3";
+        h3.textContent = "二、每日行程與交通詳細安排、注意點與景點美食聯絡資訊";
+        body.appendChild(h3);
+
+        for (const g of nar.daily_guides) {
+          const gCard = document.createElement("div");
+          gCard.className = "guide-day-card";
+
+          const title = document.createElement("div");
+          title.style.fontWeight = "700";
+          title.style.fontSize = "15px";
+          title.style.color = "var(--brand)";
+          title.textContent = `${g.title || `Day ${g.day}・${g.city}`}${g.date ? `（${g.date}）` : ""}`;
+          gCard.appendChild(title);
+
+          if (g.narrative) {
+            const p = document.createElement("p");
+            p.className = "guide-narrative";
+            p.textContent = g.narrative;
+            gCard.appendChild(p);
+          }
+
+          if (g.transit_guide) {
+            const tBox = document.createElement("div");
+            tBox.className = "guide-transit-box";
+            const tStrong = document.createElement("strong");
+            tStrong.textContent = "交通安排與轉乘建議：";
+            const tSpan = document.createElement("span");
+            tSpan.textContent = g.transit_guide;
+            tBox.append(tStrong, tSpan);
+            gCard.appendChild(tBox);
+          }
+
+          if (Array.isArray(g.tips) && g.tips.length > 0) {
+            const tipsLbl = document.createElement("div");
+            tipsLbl.style.fontSize = "12px";
+            tipsLbl.style.fontWeight = "700";
+            tipsLbl.style.color = "var(--accent)";
+            tipsLbl.textContent = "當日注意點：";
+            const ul = document.createElement("ul");
+            ul.className = "guide-tips-list";
+            for (const tip of g.tips) {
+              const li = document.createElement("li");
+              li.textContent = tip;
+              ul.appendChild(li);
+            }
+            gCard.append(tipsLbl, ul);
+          }
+
+          if (Array.isArray(g.places) && g.places.length > 0) {
+            const pLbl = document.createElement("div");
+            pLbl.style.fontSize = "12px";
+            pLbl.style.fontWeight = "700";
+            pLbl.style.color = "var(--ink-muted)";
+            pLbl.textContent = "當日景點與美食聯絡資訊：";
+            const pGrid = document.createElement("div");
+            pGrid.className = "place-contact-grid";
+
+            for (const pl of g.places) {
+              const pc = document.createElement("div");
+              pc.className = "place-contact-card";
+
+              const pName = document.createElement("strong");
+              pName.textContent = pl.local_name ? `${pl.name}（${pl.local_name}）` : pl.name;
+
+              const pAddr = document.createElement("div");
+              pAddr.className = "muted";
+              pAddr.textContent = `地址：${pl.address || "請見地圖連結"}`;
+
+              const pPhone = document.createElement("div");
+              pPhone.className = "muted";
+              pPhone.textContent = `電話：${pl.phone || "請見相關連結查詢"}`;
+
+              const linksRow = document.createElement("div");
+              linksRow.className = "place-links-row";
+
+              if (isSafeHttpUrl(pl.map_url)) {
+                const aMap = document.createElement("a");
+                aMap.className = "place-link";
+                aMap.href = pl.map_url;
+                aMap.target = "_blank";
+                aMap.rel = "noopener noreferrer";
+                aMap.textContent = "Google Maps 定位 ↗";
+                linksRow.appendChild(aMap);
+              }
+              if (isSafeHttpUrl(pl.info_url)) {
+                const aInfo = document.createElement("a");
+                aInfo.className = "place-link";
+                aInfo.href = pl.info_url;
+                aInfo.target = "_blank";
+                aInfo.rel = "noopener noreferrer";
+                aInfo.textContent = "景點／餐廳資訊連結 ↗";
+                linksRow.appendChild(aInfo);
+              }
+
+              pc.append(pName, pAddr, pPhone, linksRow);
+              pGrid.appendChild(pc);
+            }
+            gCard.append(pLbl, pGrid);
+          }
+
+          body.appendChild(gCard);
+        }
+      }
+
+      // 3. 整體注意點
+      if (Array.isArray(nar.general_notes) && nar.general_notes.length > 0) {
+        const h3 = document.createElement("h3");
+        h3.className = "editorial-h3";
+        h3.textContent = "三、整體行程注意點";
+        const ul = document.createElement("ul");
+        ul.className = "guide-tips-list";
+        for (const n of nar.general_notes) {
+          const li = document.createElement("li");
+          li.textContent = n;
+          ul.appendChild(li);
+        }
+        body.append(h3, ul);
+      }
+    }
+
+    function render() {
+      renderTopbar();
+      renderSidebar();
+      renderRecommendations();
+      renderTierSection();
+      renderNarrativeCard();
+      renderPlanDetails();
+      renderHandoffBridge();
+    }
+
+    /* ================= 主題切換與事件綁定 ================= */
+
+    function applyTheme(theme) {
+      document.documentElement.setAttribute("data-theme", theme);
+      const btn = document.getElementById("btnThemeToggle");
+      btn.textContent = theme === "dark" ? "淺色模式" : "深色模式";
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+      } catch {
+        // 忽略
+      }
+    }
+
+    const savedTheme = (() => {
+      try { return localStorage.getItem(THEME_STORAGE_KEY) || "light"; } catch { return "light"; }
+    })();
+    applyTheme(savedTheme);
+
+    document.getElementById("btnThemeToggle").onclick = () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "light";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    };
+
+    document.getElementById("btnPerspectiveLocal").onclick = () => setState({ searchPerspective: "local" });
+    document.getElementById("btnPerspectiveTw").onclick = () => setState({ searchPerspective: "tw_tourist" });
+
+    document.getElementById("btnPlan").onclick = oneClickPlan;
+    document.getElementById("btnBannerReplan").onclick = runPlan;
+    document.getElementById("btnOneClickPlan").onclick = oneClickPlan;
+    document.getElementById("btnFillPicksAndReplan").onclick = fillCurrentRoutePicksAndReplan;
+    document.getElementById("btnApplyCountryPreset").onclick = () => applyCountryPreset(false);
+    document.getElementById("btnAutoAllocate").onclick = autoAllocateDays;
+
+    document.getElementById("btnAddStop").onclick = () => {
+      const cfg = getCountryConfig(state.country);
+      const existing = new Set(state.stops.map((s) => s.city));
+      const nextCity = cfg.cities.find((c) => !existing.has(c)) || `城市 ${state.stops.length + 1}`;
+      addCityToRoute(nextCity);
+    };
+
+    function updateTotalDays(nextDays) {
+      const valid = Number.isFinite(nextDays) && nextDays >= 1 ? Math.min(30, Math.round(nextDays)) : 1;
+      // 無論幾個城市，調整旅遊總天數時預設自動重分配未鎖定城市，保持總和符合旅遊總天數
+      const dist = distributeUnlockedDays(state.stops, valid);
+      setState(
+        {
+          totalDays: valid,
+          stops: dist.ok ? dist.stops : state.stops,
+          routeNotices: [],
+        },
+        { markStale: true }
+      );
+    }
+
+    document.getElementById("totalDaysRange").oninput = (e) => {
+      updateTotalDays(Number(e.target.value));
+    };
+
+    document.getElementById("manualDaysToggle").onchange = (e) => {
+      const isManual = Boolean(e.target.checked);
+      if (!isManual && (state.totalDays < 2 || state.totalDays > 8)) {
+        const clamped = Math.max(2, Math.min(8, Math.round(state.totalDays)));
+        const dist = distributeUnlockedDays(state.stops, clamped);
+        setState(
+          {
+            manualDaysMode: false,
+            totalDays: clamped,
+            stops: dist.ok ? dist.stops : state.stops,
+            routeNotices: [],
+          },
+          { markStale: true }
+        );
+        return;
+      }
+      setState({ manualDaysMode: isManual });
+    };
+
+    document.getElementById("totalDaysInput").onchange = (e) => {
+      updateTotalDays(Number(e.target.value));
+    };
+
+    document.getElementById("transportModeSelect").onchange = (e) => {
+      setState({ transportMode: e.target.value }, { markStale: true });
+    };
+
+    document.getElementById("btnAddCustom").onclick = () => {
+      const cityEl = document.getElementById("customCitySelect");
+      const nameEl = document.getElementById("customName");
+      const catEl = document.getElementById("customCategory");
+      const hoursEl = document.getElementById("customHours");
+      const indoorEl = document.getElementById("customIndoor");
+
+      dispatchReducer({
+        type: "ADD_CUSTOM_PLACE",
+        payload: {
+          city: cityEl.value,
+          name: nameEl.value,
+          category: catEl.value,
+          est_hours: Number(hoursEl.value),
+          indoor: indoorEl.checked,
+        },
+      });
+      if (nameEl.value.trim()) nameEl.value = "";
+    };
+
+    document.getElementById("customName").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("btnAddCustom").click();
+      }
+    });
+
+    document.getElementById("btnCopyBridgePrompt").onclick = async () => {
+      const text = buildTravelPlannerBridgePrompt();
+      const btn = document.getElementById("btnCopyBridgePrompt");
+      try {
+        await navigator.clipboard.writeText(text);
+        btn.textContent = "已複製比價摘要 ✓";
+        setTimeout(() => { btn.textContent = "複製給 Travel Planner 比價"; }, 2200);
+      } catch {
+        setState({
+          routeNotices: [{ severity: "info", text: "瀏覽器限制自動複製，請確認網站權限後再試。" }],
+        });
+      }
+    };
+
+    document.getElementById("btnResetDraft").onclick = () => {
+      clearTimeout(saveTimer);
+      try { localStorage.removeItem(DRAFT_STORAGE_KEY); } catch { /* 忽略 */ }
+      state = makeDefaultState("日本");
+      render();
+    };
+
+    render();
+  </script>
+</body>
+</html>

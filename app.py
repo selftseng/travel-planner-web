@@ -2855,6 +2855,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <span id="korea-badge" class="korea-badge"><span class="kr-dot"></span>韓國交通自動分流 Kakao Mobility</span>
     </div>
     <div class="header-actions">
+      <a class="nav-btn" href="{{ studio_route_path }}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;" title="開啟獨立的景點／美食與多城市行程規劃頁">
+        <span class="btn-label">景點/美食</span>
+      </a>
       <button class="nav-btn icon-only" type="button" onclick="toggleTheme()" id="theme-btn" title="切換深淺主題" aria-label="切換深淺主題">
         <svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
       </button>
@@ -3948,6 +3951,7 @@ def index():
             require_password=bool(APP_ACCESS_PASSWORD) or AUTH_LOCKED_NO_PASSWORD,
             csrf_token=csrf_token,
             idle_timeout_ms=IDLE_TIMEOUT_SEC * 1000,
+            studio_route_path=STUDIO_ROUTE_PATH,
         )
     )
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -4343,6 +4347,28 @@ def ask():
             )
         except Exception:
             return jsonify({"error": "工具執行失敗，請稍後再試。"}), 500
+
+
+# 掛載獨立的景點／美食與多城市行程規劃頁（可透過環境變數 STUDIO_ROUTE_PATH 自訂網址路徑，預設 /route-studio）
+STUDIO_ROUTE_PATH = "/" + os.environ.get("STUDIO_ROUTE_PATH", "/route-studio").strip().strip("/")
+if STUDIO_ROUTE_PATH in {"/", "/health", "/ask"} or STUDIO_ROUTE_PATH.startswith(("/api/", "/auth/")):
+    STUDIO_ROUTE_PATH = "/route-studio"
+
+try:
+    from studio_bp import create_studio_blueprint
+
+    app.register_blueprint(
+        create_studio_blueprint(
+            genai_client=client,
+            model_name=GEMINI_ESTIMATE_MODEL,
+            csrf_provider=_ensure_csrf_token,
+            auth_decorator=require_auth,
+            show_travel_planner_link=True,
+            route_path=STUDIO_ROUTE_PATH,
+        )
+    )
+except Exception as _studio_err:
+    logger.warning("Route Studio 獨立模組載入略過：%s", _studio_err)
 
 
 if __name__ == "__main__":
