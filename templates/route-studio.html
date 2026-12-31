@@ -2663,7 +2663,8 @@
       "#0891B2", // Day 7 湖水青
     ];
 
-    let state = loadDraftState();
+    // 每次開啟網頁預設皆從「日本・東京」起手，避免被上次停留在其他國家（如台灣純瀏覽模式）的快取卡住
+    let state = makeDefaultState("日本");
     let saveTimer = null;
     let narrativeAbortCtrl = null;
     let discoverAbortCtrl = null;
