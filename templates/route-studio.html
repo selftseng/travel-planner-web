@@ -1510,10 +1510,39 @@
 
       .stop-row {
         gap: 6px;
+        flex-wrap: nowrap;
       }
 
       .stop-city-input {
+        min-width: 70px;
+        font-size: 13.5px !important;
+        padding: 5px 7px !important;
+        min-height: 36px !important;
+      }
+
+      .stop-row select {
+        font-size: 12.5px !important;
+        padding: 5px 6px !important;
+        min-height: 36px !important;
+        max-width: 148px;
+      }
+
+      /* 景點／美食 5 個分類按鈕在手機端剛好排成一列不換行 */
+      #recFilterChips {
+        display: flex;
+        flex-wrap: nowrap;
+        width: 100%;
+        gap: 4px;
+      }
+
+      #recFilterChips .chip {
+        flex: 1 1 0;
         min-width: 0;
+        min-height: 32px;
+        padding: 5px 3px;
+        font-size: 11.5px;
+        text-align: center;
+        white-space: nowrap;
       }
 
       .pin-grid {
@@ -1552,7 +1581,6 @@
       {% if show_travel_planner_link %}
       <a class="nav-btn" href="/" style="text-decoration:none;" title="前往 Travel Planner 機票與住宿比價頁">Travel Planner 機票／住宿</a>
       {% endif %}
-      <span id="staleBadge" class="status-pill stale">尚未產生行程</span>
       <button id="btnPlan" class="btn-primary" type="button">產生三版本行程</button>
       <button id="btnResetDraft" class="nav-btn" type="button">重設草稿</button>
       <button id="btnThemeToggle" class="nav-btn" type="button" aria-label="切換深淺主題">深色模式</button>
@@ -3025,21 +3053,14 @@
     /* ================= 渲染邏輯（全程使用安全 DOM API） ================= */
 
     function renderTopbar() {
-      const badge = document.getElementById("staleBadge");
       const btnPlan = document.getElementById("btnPlan");
       if (state.isLoading) {
-        badge.textContent = "排程計算中…";
-        badge.className = "status-pill";
         btnPlan.disabled = true;
         btnPlan.textContent = "計算中…";
       } else if (state.planIsStale) {
-        badge.textContent = state.lastPlanResponse ? "已微調・待重算" : "尚未產生行程";
-        badge.className = "status-pill stale";
         btnPlan.disabled = false;
         btnPlan.textContent = state.lastPlanResponse ? "重算三版本行程" : "產生三版本行程";
       } else {
-        badge.textContent = "行程已同步";
-        badge.className = "status-pill fresh";
         btnPlan.disabled = false;
         btnPlan.textContent = "重新計算";
       }
