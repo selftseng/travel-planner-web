@@ -13,7 +13,7 @@ logger = logging.getLogger("route-studio-gemini")
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 FALLBACK_GEMINI_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash")
-DEFAULT_MAX_OUTPUT_TOKENS = 4096
+DEFAULT_MAX_OUTPUT_TOKENS = 6144
 
 
 def _get_max_output_tokens() -> int:
@@ -122,10 +122,10 @@ def _sanitize_gemini_output(parsed: dict[str, Any], country: str) -> dict[str, A
             "day": int(g.get("day", len(daily_guides) + 1)) if str(g.get("day", "")).isdigit() else len(daily_guides) + 1,
             "date": str(g.get("date") or "")[:40],
             "city": city,
-            "title": str(g.get("title") or f"Day {len(daily_guides) + 1}・{city}")[:80],
-            "narrative": str(g.get("narrative") or "")[:1000],
-            "transit_guide": str(g.get("transit_guide") or "")[:600],
-            "tips": [str(t)[:200] for t in raw_tips[:8] if t],
+            "title": str(g.get("title") or f"Day {len(daily_guides) + 1}・{city}")[:100],
+            "narrative": str(g.get("narrative") or "")[:2000],
+            "transit_guide": str(g.get("transit_guide") or "")[:1000],
+            "tips": [str(t)[:260] for t in raw_tips[:8] if t],
             "places": places,
         })
 
@@ -322,35 +322,33 @@ def _build_gemini_prompt(payload: dict[str, Any]) -> str:
     tier = payload.get("active_tier", "standard")
     tier_info = TIER_META.get(tier, TIER_META["standard"])
     perspective = payload.get("search_perspective", "local")
-    rec_channel = payload.get("recommendation_channel", "all")
     locale_profile = payload.get("locale_profile", "JP")
     plan_resp = payload.get("plan_response") or {}
     tier_plan = ((plan_resp.get("plans") or {}).get(tier)) or {}
-
-    channel_map = {
-        "reviews": "優先參考高分網路評價（Google Maps、Tabelog、Naver Map、OpenRice 等）",
-        "influencer": "優先參考人氣網紅／YouTuber／旅遊部落客實測推薦名單",
-        "social_news": "優先參考近期社群熱議（X、IG、Threads、Reddit、theqoo）與當地生活新聞報導",
-        "all": "綜合網路高分評價、網紅推薦與近期社群新聞熱度",
-    }
 
     compact_input = {
         "country": country,
         "locale_profile": locale_profile,
         "budget_tier": tier,
         "budget_label": tier_info["label"],
+        "budget_style": f"交通：{tier_info['transit']} 餐飲：{tier_info['dining']}",
         "perspective": "在地人社群視角（保留原文店名）" if perspective == "local" else "台灣觀光客視角",
-        "recommendation_channel": channel_map.get(rec_channel, channel_map["all"]),
         "stops": (payload.get("stops") or [])[:20],
         "luggage_segments": (plan_resp.get("luggage_segments") or [])[:20],
-        "days": (tier_plan.get("days") or [])[:30],
-        "candidates": [
+        "days": [
+            {"day": d.get("day"), "date": d.get("date"), "weekday": d.get("weekday"), "city": d.get("city")}
+            for d in (tier_plan.get("days") or [])[:30]
+            if isinstance(d, dict)
+        ],
+        "user_must_visit_places": [
             {
                 "name": str(c.get("name") or "")[:80],
                 "local_name": str(c.get("local_name") or "")[:80] if c.get("local_name") else None,
                 "city": str(c.get("city") or "")[:40],
                 "category": str(c.get("category") or "attraction")[:24],
-                "area_tag": str(c.get("area_tag") or "")[:40] if c.get("area_tag") else None,
+                "pinned_day": c.get("pinned_day"),
+                "pinned_slot": c.get("pinned_slot"),
+                "pinned_time_note": c.get("pinned_time_note"),
             }
             for c in (payload.get("candidates") or [])[:60]
             if isinstance(c, dict)
@@ -359,21 +357,23 @@ def _build_gemini_prompt(payload: dict[str, Any]) -> str:
 
     days_list = (tier_plan.get("days") or [])[:30]
     concise_rule = (
-        "- 本行程超過 10 天，請將每日 narrative 控制在 2–3 句精簡重點，確保完整輸出合法 JSON 不中斷。\n"
+        "- 本行程超過 10 天，請將每日 narrative 控制在 80–120 字重點描述，確保完整輸出合法 JSON 不中斷。\n"
         if len(days_list) > 10
-        else ""
+        else "- 每日 narrative 請撰寫 120–200 字具體且生動的行程導覽（含動線順序原因、建議停留時長、必吃必看亮點）。\n"
     )
 
     return (
-        "你是一位專業的繁體中文（台灣用語）旅遊動線顧問。請根據下方使用者的國家、多城市天數分配、預算版本、交通方式與已選必去清單，"
-        "完整規劃整趟旅程「從 Day 1 到最後一天」的流暢行程，產出：\n"
+        "你是一位資深且熟悉當地的繁體中文（台灣用語）專業旅遊動線規劃師。請根據下方使用者的國家、多城市天數、預算版本、交通方式與「使用者手動必去清單（user_must_visit_places）」，"
+        "從頭到尾完整設計整趟旅程「Day 1 到最後一天」的豐富行程，產出：\n"
         "1. 簡易行程安排表（summary_table）\n"
-        "2. 每日詳細文字行程、詳細交通方式與轉乘動線、當日注意點，以及當日景點與美食的聯絡地址、電話與連結（daily_guides）\n"
-        "重要規則：\n"
-        "- **每一天都必須有完整充實的安排（早上、午餐、下午、晚餐與夜間皆不可留白或只寫自由探索）**！\n"
-        "- 使用者已選的必去項目（candidates）請優先安排到地理位置最順路的天數與時段；其餘空缺的天數與時段（特別是 Day 2 之後），請你主動依該城市動線、預算版本（小資／標準／豪華）、推薦來源偏好與視角，補齊合適的在地景點、餐廳美食、咖啡廳與交通方式。\n"
-        "- 同日景點與餐廳請盡量安排在同一區或順路線，避免來回折返浪費交通時間。\n"
-        "- 每一天的 places 陣列至少列出 3～5 個當天重點景點與美食（保留原文店名 local_name）。\n"
+        "2. 每日詳細文字行程、具體交通路線與轉乘指南、實用注意點，以及當日景點與美食的聯絡地址、電話與連結（daily_guides）\n"
+        "核心規劃原則：\n"
+        "- **完全不受限於少數預設景點！**請運用你對該城市各區域的深度認識，主動規劃多元且具代表性的在地景點、人氣餐廳、特色咖啡廳、商圈／夜市與文化體驗，讓每一天的主題區域都不同且不重複。\n"
+        "- 若 user_must_visit_places 有項目，**必須優先將這些手動選擇的景點／美食融入最順路的天數與時段**（若指定了 pinned_day / pinned_slot 請嚴格遵守），再由你補足整趟旅程其餘所有時段；若清單為空，則由你全權規劃最經典順暢的完整行程。\n"
+        "- **每一天的早上、午餐、下午、晚餐／夜間都必須有具體店名或景點名稱**，不可留白或只寫「自由探索」。\n"
+        "- 每日 `transit_guide` 請寫出具體交通工具、地鐵／鐵路線名或車程估計（依小資／標準／豪華版本調整大眾運輸或計程車／包車建議）。\n"
+        "- 每日 `tips` 請提供 2～3 條實用注意點（例如排隊避開時段、預約方式、公休日或動線提醒）。\n"
+        "- 每日 `places` 請列出 4～5 個當天重點景點與美食（含原文店名 `local_name`、地址、電話、Google Maps 與資訊連結）。\n"
         "- 全程使用繁體中文（台灣常用術語），僅輸出合法 JSON，不得包含 Markdown 圍欄或額外說明。\n"
         f"{concise_rule}"
         "- 若不確定某店家的確切電話，請填寫「請於地圖連結查詢最新電話」，不可編造假電話。\n"
@@ -381,11 +381,11 @@ def _build_gemini_prompt(payload: dict[str, Any]) -> str:
         "- info_url 請提供官方網站或 Google 搜尋連結（須以 https:// 開頭）。\n"
         "JSON 結構必須嚴格符合：\n"
         "{\n"
-        '  "summary_table": [{"day": "Day 1", "date": "2027-04-10（週六）", "city": "東京", "morning": "...", "lunch": "...", "afternoon": "...", "dinner_night": "...", "transport_focus": "..."}],\n'
-        '  "daily_guides": [{"day": 1, "date": "...", "city": "...", "title": "...", "narrative": "詳細文字行程安排...", "transit_guide": "詳細交通轉乘與建議...", "tips": ["注意點1", "注意點2"], "places": [{"name": "...", "local_name": "...", "category": "attraction|food|cafe|shopping", "address": "...", "phone": "...", "map_url": "https://...", "info_url": "https://...", "note": "..."}]}],\n'
-        '  "general_notes": ["整體行前與交通注意點1", "注意點2"]\n'
+        '  "summary_table": [{"day": "Day 1", "date": "2027-04-10（週六）", "city": "首爾", "morning": "...", "lunch": "...", "afternoon": "...", "dinner_night": "...", "transport_focus": "..."}],\n'
+        '  "daily_guides": [{"day": 1, "date": "...", "city": "...", "title": "Day 1・主題區域名稱", "narrative": "120-200字詳細行程文字安排...", "transit_guide": "具體地鐵線路／車程／計程車建議...", "tips": ["注意點1", "注意點2", "注意點3"], "places": [{"name": "...", "local_name": "...", "category": "attraction|food|cafe|shopping", "address": "...", "phone": "...", "map_url": "https://...", "info_url": "https://...", "note": "..."}]}],\n'
+        '  "general_notes": ["整體行前與交通注意點1", "注意點2", "注意點3"]\n'
         "}\n\n"
-        f"行程骨架資料：\n{json.dumps(compact_input, ensure_ascii=False)}"
+        f"旅程規劃條件：\n{json.dumps(compact_input, ensure_ascii=False)}"
     )
 
 

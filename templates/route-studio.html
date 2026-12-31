@@ -1698,12 +1698,9 @@
               <strong id="profileSourceTitle" style="color: var(--brand);">在地搜尋視角</strong>
               <div id="profileSourceDetail" class="muted"></div>
             </div>
-            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-              <div id="channelFilterChips" class="chip-row" role="group" aria-label="推薦來源篩選"></div>
-              <div class="seg-toggle" role="group" aria-label="推薦視角切換">
-                <button id="btnPerspectiveLocal" class="seg-btn active" type="button">在地人視角</button>
-                <button id="btnPerspectiveTw" class="seg-btn" type="button">台灣觀光客視角</button>
-              </div>
+            <div class="seg-toggle" role="group" aria-label="推薦視角切換">
+              <button id="btnPerspectiveLocal" class="seg-btn active" type="button">在地人視角</button>
+              <button id="btnPerspectiveTw" class="seg-btn" type="button">台灣觀光客視角</button>
             </div>
           </div>
           <p id="recCountHint" class="muted" style="margin: 0;">以下依您目前選擇的路線城市與視角整理必訪景點與人氣美食（最多顯示 12 項，保留原文店名供座標查詢）。</p>
@@ -2742,51 +2739,8 @@
       runPlan();
     }
 
-    /* 一鍵安排行程規劃：若尚未手動加入必去，自動帶入所選城市的精選景點美食並立即排程 */
+    /* 一鍵安排行程規劃：保留使用者手動選擇的必去清單（不強制塞入預設項），交由 AI 完整規劃全天數行程 */
     function oneClickPlan() {
-      if ((state.candidates || []).length === 0) {
-        const cfg = getCountryConfig(state.country);
-        const autoPicks = [];
-        for (const s of state.stops) {
-          const cityPicks = (cfg.picks[s.city] || []).slice(0, 2);
-          for (const p of cityPicks) {
-            autoPicks.push({
-              place_id: p.id,
-              city: s.city,
-              name: p.name,
-              local_name: p.local_name || null,
-              category: p.category,
-              must_visit: true,
-              is_custom: true,
-              pinned_day: null,
-              pinned_slot: null,
-              pinned_time_note: null,
-              est_hours: p.est_hours,
-              queue_buffer_hours: p.category === "food" ? 0.25 : 0.0,
-              slot_preferences: p.slots || ["morning", "afternoon"],
-              indoor: Boolean(p.indoor),
-              closed_weekdays: [],
-              time_window_hint: "09:00-20:00",
-              luggage_friendly: Boolean(p.indoor),
-              fallback_place_id: null,
-              area_tag: p.area || s.city,
-              sources: ["manual"],
-              lat: null,
-              lng: null,
-            });
-          }
-        }
-        if (autoPicks.length > 0) {
-          setState(
-            {
-              candidates: autoPicks,
-              activeTier: state.activeTier || "standard",
-              routeNotices: [{ severity: "info", text: `已自動帶入 ${autoPicks.length} 個所選城市的精選景點與美食進行排程。` }],
-            },
-            { markStale: true }
-          );
-        }
-      }
       runPlan();
     }
 
@@ -3436,23 +3390,6 @@
         filterBar.appendChild(btn);
       }
 
-      const channelBar = document.getElementById("channelFilterChips");
-      channelBar.replaceChildren();
-      const channels = [
-        { key: "all", label: "全部來源" },
-        { key: "reviews", label: "網路評價" },
-        { key: "influencer", label: "網紅推薦" },
-        { key: "social_news", label: "社群／新聞" },
-      ];
-      for (const ch of channels) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = `chip ${state.recChannel === ch.key ? "active" : ""}`;
-        btn.textContent = ch.label;
-        btn.onclick = () => setState({ recChannel: ch.key });
-        channelBar.appendChild(btn);
-      }
-
       const grid = document.getElementById("recGrid");
       grid.replaceChildren();
 
@@ -3460,9 +3397,7 @@
       const allItems = [];
       for (const city of routeCities) {
         for (const p of cfg.picks[city] || []) {
-          const matchCat = state.recFilter === "all" || p.category === state.recFilter;
-          const matchCh = state.recChannel === "all" || inferPickChannel(p.sourceTag) === state.recChannel;
-          if (matchCat && matchCh) {
+          if (state.recFilter === "all" || p.category === state.recFilter) {
             allItems.push({ city, pick: p });
           }
         }
