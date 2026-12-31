@@ -1991,8 +1991,8 @@
       "日本": {
         locale: "JP",
         searchProfile: {
-          localPlatforms: "Tabelog（食べログ）、X（Twitter）、Retty、Walkerplus",
-          localLangStrategy: "以日文關鍵字搜尋當地熱議名單，再翻譯為繁中並保留日文原文店名",
+          localPlatforms: "Tabelog（食べログ）、X（Twitter）、Instagram（日文）、Retty、Google Maps（日文評論）、Walkerplus",
+          localLangStrategy: "以日文關鍵字搜尋 Tabelog 高分與 X／IG 當地熱議名單，翻譯為繁中並保留日文原文店名",
           twPlatforms: "PTT 日旅板、Dcard、Threads、台灣部落客、IG 中文攻略（含中文菜單與預約教學）",
         },
         currencyDaily: {
@@ -2081,7 +2081,7 @@
       "韓國": {
         locale: "KR",
         searchProfile: {
-          localPlatforms: "Naver Blog / Naver Map、CatchTable（캐치테이블）、theqoo / DC Inside",
+          localPlatforms: "Naver Blog / Naver Map、CatchTable（캐치테이블）、Instagram（韓文）、YouTube 韓國探店、theqoo、KakaoMap",
           localLangStrategy: "以韓文關鍵字（如 서울 맛집、성수동 핫플）搜尋在地熱議名單，保留韓文原文店名供 Kakao/Naver 導航",
           twPlatforms: "PTT 韓旅板、Dcard、Threads、台灣部落客、IG 中文攻略（含 WOWPASS／地鐵教學）",
         },
@@ -2114,7 +2114,10 @@
           "釜山": [
             { id: "kr_pus_1", name: "海雲台藍線公園膠囊列車", local_name: "해운대 블루라인파크", category: "attraction", est_hours: 2.0, indoor: true, slots: ["morning", "afternoon"], area: "海雲台", sourceTag: "Naver 熱搜", desc: "沿海岸高架軌道欣賞絕美海景，建議預約尾浦出發。" },
             { id: "kr_pus_2", name: "札嘎其市場海鮮與豬肉湯飯", local_name: "자갈치시장・돼지국밥", category: "food", est_hours: 1.5, indoor: true, slots: ["lunch"], area: "南浦洞", sourceTag: "Naver Blog", desc: "釜山代表庶民美食與現撈海產料理。" },
-            { id: "kr_pus_3", name: "甘川洞文化村與廣安里夜景", local_name: "감천문화마을・광안리", category: "attraction", est_hours: 2.5, indoor: false, slots: ["afternoon", "night"], area: "甘川／廣安里", sourceTag: "Naver Map", desc: "彩色山城聚落配上海岸大橋夜景。" },
+            { id: "kr_pus_3", name: "甘川洞文化村與廣安里夜景", local_name: "감천문화마을・광안리", category: "attraction", est_hours: 2.5, indoor: false, slots: ["afternoon", "night"], area: "甘川／廣安里", sourceTag: "KakaoMap", desc: "彩色山城聚落配上海岸大橋夜景與無人機秀。" },
+            { id: "kr_pus_4", name: "白淺灘文化村海景咖啡廳", local_name: "흰여울문화마을", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "影島", sourceTag: "韓國 IG 熱點", desc: "絕壁海岸步道與滿滿面海窗景咖啡館。" },
+            { id: "kr_pus_5", name: "西面田浦咖啡街與炭火烤腸", local_name: "전포카페거리・서면", category: "food", est_hours: 2.0, indoor: true, slots: ["dinner"], area: "西面", sourceTag: "CatchTable", desc: "釜山年輕人最愛聚集的選物咖啡與深夜烤肉街區。" },
+            { id: "kr_pus_6", name: "新世界百貨 Centum City 與汗蒸幕", local_name: "신세계 센텀시티 스파랜드", category: "shopping", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "海雲台", sourceTag: "Naver 好評", desc: "全球最大百貨與五星級 Spa Land 汗蒸幕，雨天首選。" },
           ],
           "濟州": [
             { id: "kr_cju_1", name: "涯月邑海景咖啡與城山日出峰", local_name: "애월 카페거리", category: "cafe", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "涯月邑", sourceTag: "Naver Blog", desc: "濟州火山地貌配無敵海景咖啡廳。" },
@@ -2128,8 +2131,8 @@
       "泰國": {
         locale: "TH",
         searchProfile: {
-          localPlatforms: "Wongnai、Pantip、IG / TikTok 在地美食帳號",
-          localLangStrategy: "以泰文／英文關鍵字搜尋 Wongnai 高分餐廳與夜市攤位，保留泰文／英文原名",
+          localPlatforms: "Wongnai、TikTok（泰文）、Facebook 泰國美食社團、Pantip、Lemon8（泰國）、Instagram",
+          localLangStrategy: "以泰文／英文關鍵字搜尋 Wongnai 高分餐廳與 TikTok 在地夜市攤位，保留泰文／英文原名",
           twPlatforms: "PTT 泰旅板、Dcard、Threads、台灣部落客（含包車／泰銖換匯教學）",
         },
         currencyDaily: {
@@ -2152,6 +2155,9 @@
             { id: "th_bkk_1", name: "鄭王廟與昭披耶河渡輪", local_name: "Wat Arun (วัดอรุณ)", category: "attraction", est_hours: 2.0, indoor: false, slots: ["morning"], area: "河岸區", sourceTag: "Wongnai", desc: "潔白瓷磚佛塔與河岸景色，避開正午酷熱最佳。" },
             { id: "th_bkk_2", name: "ICONSIAM 室內水上市場美食", local_name: "SOOKSIAM at ICONSIAM", category: "food", est_hours: 2.0, indoor: true, slots: ["lunch", "afternoon"], area: "河岸區", sourceTag: "Wongnai 推薦", desc: "吹冷氣一次吃遍泰國各地街頭小吃與精品選物。" },
             { id: "th_bkk_3", name: "喬德夜市火山排骨與泰奶", local_name: "JODD FAIRS (จ๊อดแฟร์)", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "拉瑪九世", sourceTag: "TikTok 熱議", desc: "曼谷人氣夜晚市集，美食與文創攤位豐富。" },
+            { id: "th_bkk_4", name: "朱拉隆功大學美食街 Banthat Thong", local_name: "ถนนบรรทัดทอง (Banthat Thong Road)", category: "food", est_hours: 2.0, indoor: false, slots: ["dinner", "night"], area: "暹羅周邊", sourceTag: "泰國 TikTok 爆紅", desc: "曼谷當地年輕人最愛的宵夜美食一條街，牛奶吐司與船麵必吃。" },
+            { id: "th_bkk_5", name: "嵩越路老城文青咖啡與畫廊", local_name: "Song Wat Road (ถนนทรงวาด)", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "中國城周邊", sourceTag: "Lemon8 泰國", desc: "百年貿易老街翻新的潮流咖啡與獨立選物聚落。" },
+            { id: "th_bkk_6", name: "EMSPHERE 潮流商場與泰式按摩", local_name: "EMSPHERE Bangkok", category: "shopping", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "澎蓬站", sourceTag: "Wongnai", desc: "曼谷最新設計感百貨與甜點名店集結，避暑雨備首選。" },
           ],
           "清邁": [
             { id: "th_cnx_1", name: "尼曼路精品咖啡與手作選物", local_name: "Nimmanhaemin Road", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "尼曼路", sourceTag: "Wongnai", desc: "泰北咖啡聖地，慢活節奏與高顏值空間。" },
@@ -2165,8 +2171,8 @@
       "越南": {
         locale: "VN",
         searchProfile: {
-          localPlatforms: "Foody.vn、越南在地旅遊媒體、英文美食部落格",
-          localLangStrategy: "以越南文／英文關鍵字搜尋 Foody 高分名單，保留越南文原名供 Grab 叫車定位",
+          localPlatforms: "Foody.vn、TikTok（越南文）、Facebook 在地美食社團、ShopeeFood 評價、Google Maps",
+          localLangStrategy: "以越南文／英文關鍵字搜尋 Foody 高分名單與 TikTok 探店，保留越南文原名供 Grab 叫車定位",
           twPlatforms: "PTT 東南亞板、Dcard、Threads、台灣部落客（含電子簽證與 Grab 攻略）",
         },
         currencyDaily: {
@@ -2205,8 +2211,8 @@
       "港澳": {
         locale: "HK",
         searchProfile: {
-          localPlatforms: "OpenRice（開飯喇）、香港討論區／LIHKG、小紅書、Google 評價",
-          localLangStrategy: "以繁體中文／粵語常用關鍵字（如 掃街、茶餐廳、點心）搜尋 OpenRice 好評老店",
+          localPlatforms: "OpenRice（開飯喇）、Threads（香港）、LIHKG 連登、小紅書、Instagram（香港美食帳）、Google Maps",
+          localLangStrategy: "以繁體中文／粵語常用關鍵字（如 掃街、茶餐廳、點心）搜尋 OpenRice 與香港 Threads 好評老店",
           twPlatforms: "PTT 港澳板、Dcard、Threads、台灣部落客（含八達通與港珠澳大橋攻略）",
         },
         currencyDaily: {
@@ -2227,7 +2233,9 @@
           "香港": [
             { id: "hk_hkg_1", name: "中環茶樓點心與大館散步", local_name: "蓮香樓 / 大館 Tai Kwun", category: "food", est_hours: 2.0, indoor: true, slots: ["morning", "lunch"], area: "中環", sourceTag: "OpenRice", desc: "品嚐經典早茶蝦餃叉燒包，順遊歷史警署建築群。" },
             { id: "hk_hkg_2", name: "尖沙咀海濱與維多利亞港夜景", local_name: "維多利亞港・天星小輪", category: "attraction", est_hours: 2.0, indoor: false, slots: ["afternoon", "night"], area: "尖沙咀", sourceTag: "在地精選", desc: "搭天星小輪橫渡維港，欣賞百萬天際線。" },
-            { id: "hk_hkg_3", name: "M+ 視覺文化博物館", local_name: "M+ Museum West Kowloon", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "西九龍", sourceTag: "OpenRice/在地", desc: "亞洲頂級當代視覺博物館，全室內避暑避雨首選。" },
+            { id: "hk_hkg_3", name: "M+ 視覺文化博物館", local_name: "M+ Museum West Kowloon", category: "attraction", est_hours: 2.5, indoor: true, slots: ["afternoon"], area: "西九龍", sourceTag: "香港 Threads", desc: "亞洲頂級當代視覺博物館，全室內避暑避雨首選。" },
+            { id: "hk_hkg_4", name: "深水埗大南街咖啡與米其林腸粉", local_name: "合益泰小食・大南街", category: "cafe", est_hours: 2.0, indoor: true, slots: ["afternoon"], area: "深水埗", sourceTag: "OpenRice 好評", desc: "香港舊區文青咖啡街與地道庶民掃街小吃。" },
+            { id: "hk_hkg_5", name: "旺角廟街大排檔與煲仔飯", local_name: "興記菜館・廟街", category: "food", est_hours: 1.5, indoor: false, slots: ["dinner", "night"], area: "油麻地", sourceTag: "LIHKG 推薦", desc: "炭火焦香煲仔飯與鑊氣小炒，體驗道地港式夜生活。" },
           ],
           "澳門": [
             { id: "mo_mfm_1", name: "大三巴牌坊與官也街蛋撻", local_name: "大三巴・安德魯餅店", category: "food", est_hours: 2.5, indoor: false, slots: ["morning", "lunch"], area: "澳門半島／氹仔", sourceTag: "OpenRice", desc: "世界遺產歷史城區搭配現烤葡式蛋撻與水蟹粥。" },
@@ -2238,8 +2246,8 @@
       "中國大陸": {
         locale: "CN",
         searchProfile: {
-          localPlatforms: "大眾點評（必吃榜）、小紅書、高德地圖評價",
-          localLangStrategy: "以簡體中文關鍵字搜尋大眾點評必吃榜與高德掃街評分，保留簡中店名供高德導航",
+          localPlatforms: "大眾點評（必吃榜）、小紅書、高德地圖掃街榜、抖音在地探店、Bilibili",
+          localLangStrategy: "以簡體中文關鍵字搜尋大眾點評必吃榜、小紅書與高德掃街評分，保留簡中店名供高德導航",
           twPlatforms: "PTT 中國旅遊板、Dcard、Threads、台灣部落客（含支付寶／微信綁卡與翻牆教學）",
         },
         currencyDaily: {
@@ -2282,8 +2290,8 @@
       "新馬印菲": {
         locale: "SEA",
         searchProfile: {
-          localPlatforms: "Burpple、HungryGoWhere、Google Maps、Tripadvisor、Reddit",
-          localLangStrategy: "以英文關鍵字搜尋在地美食平台與 Reddit 討論串，保留英文原名",
+          localPlatforms: "TikTok、Instagram、Lemon8、Google Maps、Burpple、HungryGoWhere、小紅書（新馬圈）、Reddit",
+          localLangStrategy: "以英文關鍵字搜尋 TikTok／Burpple／HungryGoWhere 與 Reddit 討論串，保留英文原名",
           twPlatforms: "PTT 新馬／東南亞板、Dcard、Threads、台灣部落客攻略",
         },
         currencyDaily: {
@@ -2323,8 +2331,8 @@
       "歐美澳": {
         locale: "GLOBAL",
         searchProfile: {
-          localPlatforms: "Reddit（如 r/FoodNYC、r/London）、Time Out、Eater、當地日報生活版",
-          localLangStrategy: "以英文或當地語言搜尋 Time Out／Eater／Reddit 高票推薦，保留當地原名",
+          localPlatforms: "Reddit（在地城市板）、TikTok、Instagram、Google Maps、Time Out、Eater、The Infatuation、Yelp",
+          localLangStrategy: "以英文或當地語言搜尋 Reddit／Eater／Time Out／TikTok 高票推薦，保留當地原名",
           twPlatforms: "PTT 歐旅／美加／澳旅板、Dcard、Threads、台灣深度旅遊部落格",
         },
         currencyDaily: {

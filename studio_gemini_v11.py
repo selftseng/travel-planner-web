@@ -37,6 +37,55 @@ TIER_META = {
 
 WEEKDAY_ZH = {1: "週一", 2: "週二", 3: "週三", 4: "週四", 5: "週五", 6: "週六", 7: "週日"}
 
+# 各國／地區高流量在地社群與美食平台對照表（直接注入 Google Search Grounding 與 Places 查詢）
+LOCAL_SEARCH_PROFILES: dict[str, dict[str, str]] = {
+    "JP": {
+        "platforms": "Tabelog（食べログ）、X（Twitter）、Instagram（日文）、Retty、Google Maps（日文評論）、Walkerplus",
+        "native_kw": "食べログ 高評価 グルメ おすすめ 穴場",
+        "places_food_kw": "人気 グルメ レストラン カフェ",
+    },
+    "KR": {
+        "platforms": "Naver Blog / Naver Map、CatchTable（캐치테이블）、Instagram（韓文）、YouTube 韓國探店、theqoo / DC Inside、KakaoMap",
+        "native_kw": "맛집 핫플 현지인 추천 캐치테이블",
+        "places_food_kw": "현지인 맛집 카페",
+    },
+    "TH": {
+        "platforms": "Wongnai、TikTok（泰文）、Facebook 泰國美食社團、Pantip、Lemon8（泰國）、Instagram",
+        "native_kw": "ร้านอาหาร อร่อย Wongnai คาเฟ่",
+        "places_food_kw": "popular local restaurant street food cafe",
+    },
+    "VN": {
+        "platforms": "Foody.vn、TikTok（越南文）、Facebook 在地美食社團、ShopeeFood 評價、Google Maps（越文評論）",
+        "native_kw": "quán ăn ngon đặc sản Foody cafe đẹp",
+        "places_food_kw": "local food restaurant pho cafe",
+    },
+    "HK": {
+        "platforms": "OpenRice（開飯喇）、Threads（香港）、LIHKG 連登、小紅書、Instagram（香港美食帳）、Google Maps",
+        "native_kw": "OpenRice 必食 掃街 茶餐廳 打卡",
+        "places_food_kw": "人氣 餐廳 茶樓 咖啡",
+    },
+    "CN": {
+        "platforms": "大眾點評（必吃榜）、小紅書、高德地圖掃街榜、抖音在地探店、Bilibili",
+        "native_kw": "大众点评 必吃榜 小红书 本地人推荐 美食",
+        "places_food_kw": "必吃 特色餐厅 咖啡",
+    },
+    "SEA": {
+        "platforms": "TikTok、Instagram、Lemon8、Google Maps、Burpple、HungryGoWhere、小紅書（新馬華人圈）、Reddit",
+        "native_kw": "best local food hidden gems Burpple TikTok",
+        "places_food_kw": "famous local food hawker cafe",
+    },
+    "GLOBAL": {
+        "platforms": "Reddit（在地城市板）、TikTok、Instagram、Google Maps、Time Out、Eater、The Infatuation、Yelp",
+        "native_kw": "best local restaurants hidden gems Reddit Eater Time Out",
+        "places_food_kw": "top rated local restaurant cafe",
+    },
+    "TW": {
+        "platforms": "Threads、Google Maps 評論、PTT、Dcard、Instagram、WalkerLand、食尚玩家",
+        "native_kw": "在地人推薦 排隊美食 Threads PTT",
+        "places_food_kw": "人氣美食 小吃 咖啡廳",
+    },
+}
+
 STUDIO_SYSTEM_PROMPT = """你是一位專業的繁體中文（台灣常用術語）精品旅遊動線與美食顧問，風格對齊 Voyage AI Travel Planner。
 請嚴格遵循以下規劃與排版規則，讓輸出在桌機、平板與手機上皆清晰好讀、內容扎實具體：
 
@@ -239,20 +288,25 @@ def _prefetch_real_context(
     stops = [s for s in (payload.get("stops") or [])[:4] if isinstance(s, dict) and s.get("city")]
     cities = list(dict.fromkeys(str(s["city"]).strip() for s in stops if str(s["city"]).strip()))
     country = str(payload.get("country") or "")
+    locale = str(payload.get("locale_profile") or "JP").upper()
+    perspective = str(payload.get("search_perspective") or "local")
+    profile = LOCAL_SEARCH_PROFILES.get(locale, LOCAL_SEARCH_PROFILES["GLOBAL"])
     prefetched: dict[str, Any] = {"prefetched_places": {}, "prefetched_transit": [], "prefetched_blogs": []}
 
     tasks: list[tuple[str, Any, Callable[[], Any]]] = []
     if callable(place_fn):
-        for city in cities[:3]:
-            tasks.append(("place", city, lambda c=city: place_fn(f"{c} 熱門景點 美食 餐廳", max_results=5)))
+        for city in cities[:2]:
+            # 同時抓「景點」與「當地語言美食／咖啡」讓 Places API 回傳更豐富且貼近在地人口味
+            tasks.append(("place", f"{city}_景點", lambda c=city: place_fn(f"{c} 熱門景點 地標 體驗", max_results=5)))
+            food_kw = profile["places_food_kw"] if perspective == "local" else "人氣美食 餐廳 咖啡廳"
+            tasks.append(("place", f"{city}_美食", lambda c=city, kw=food_kw: place_fn(f"{c} {kw}", max_results=5)))
     if callable(transit_fn) and len(cities) >= 2:
         for idx in range(min(len(cities) - 1, 2)):
             src, dst = cities[idx], cities[idx + 1]
             tasks.append(("transit", f"{src}->{dst}", lambda a=src, b=dst: transit_fn(f"{a}車站", f"{b}車站")))
     if callable(blog_fn) and cities:
-        perspective = str(payload.get("search_perspective") or "local")
-        social_kw = "Threads PTT Dcard IG" if perspective == "tw_tourist" else "Threads 在地推薦 必吃"
-        tasks.append(("blog", cities[0], lambda c=cities[0], kw=social_kw: blog_fn(f"{country} {c} 自由行 美食 景點 {kw}", max_results=5)))
+        social_kw = "Threads PTT Dcard IG" if perspective == "tw_tourist" else profile["native_kw"]
+        tasks.append(("blog", cities[0], lambda c=cities[0], kw=social_kw: blog_fn(f"{country} {c} {kw}", max_results=5)))
 
     if not tasks:
         return {}
@@ -462,6 +516,7 @@ def _build_user_prompt(payload: dict[str, Any], prefetched: dict[str, Any]) -> s
         if isinstance(d, dict)
     ]
 
+    profile = LOCAL_SEARCH_PROFILES.get(str(locale_profile).upper(), LOCAL_SEARCH_PROFILES["GLOBAL"])
     compact_input: dict[str, Any] = {
         "country": country,
         "locale_profile": locale_profile,
@@ -469,12 +524,12 @@ def _build_user_prompt(payload: dict[str, Any], prefetched: dict[str, Any]) -> s
         "budget_label": tier_info["label"],
         "budget_style": f"交通：{tier_info['transit']} 餐飲：{tier_info['dining']}",
         "perspective": (
-            "在地人社群視角（優先當地人愛店與當地社群平台，並保留原文店名供 Places 定位）"
+            f"在地人社群視角（優先以當地語言關鍵字『{profile['native_kw']}』參考 {profile['platforms']} 之當地高人氣名店與私房去處，並保留原文店名供 Places 定位）"
             if perspective == "local"
             else "台灣觀光客視角（優先參考 PTT、Dcard、Threads、台灣部落客與 IG 中文攻略之近期口碑名店，並附原文店名供 Places 定位）"
         ),
         "social_search_sources": (
-            "當地主流美食平台與社群（搭配 Google Search Grounding 與 Google Places 真實評分）"
+            f"{profile['platforms']}（搭配 Google Search Grounding 與 Google Places 真實評分）"
             if perspective == "local"
             else "PTT、Dcard、Threads、IG、台灣旅遊部落格（搭配 Google Search Grounding 與 Google Places 真實評分）"
         ),
