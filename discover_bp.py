@@ -38,6 +38,7 @@ def _extract_json_object(raw_text: str) -> dict[str, Any] | None:
 
 CACHE_TTL_SEC = 6 * 3600  # 6 小時記憶體快取，避免重複切換視角消耗額度
 MAX_DISPLAY_PICKS = 12
+MAX_DISPLAY_ATTRACTIONS = 4  # 顯示的 12 張推薦卡中，景點最多 4 個，其餘以美食／咖啡為主
 MAX_TOTAL_POOL = 30
 
 
@@ -134,10 +135,10 @@ def _fetch_places_pool(
     food_kw = profile["places_food_kw"] if perspective == "local" else "必吃 美食 餐廳"
     tasks: list[tuple[str, str, Callable[[], Any]]] = []
     for city in cities[:3]:
-        tasks.append((city, "attraction", lambda c=city: place_fn(f"{c} 熱門景點 必去地標", max_results=6)))
-        tasks.append((city, "food", lambda c=city, kw=food_kw: place_fn(f"{c} {kw}", max_results=6)))
-        tasks.append((city, "cafe", lambda c=city: place_fn(f"{c} 人氣咖啡廳 甜點", max_results=4)))
-        tasks.append((city, "shopping", lambda c=city: place_fn(f"{c} 商圈 夜市 購物", max_results=4)))
+        tasks.append((city, "food", lambda c=city, kw=food_kw: place_fn(f"{c} {kw}", max_results=8)))
+        tasks.append((city, "cafe", lambda c=city: place_fn(f"{c} 人氣咖啡廳 甜點 下午茶", max_results=5)))
+        tasks.append((city, "attraction", lambda c=city: place_fn(f"{c} 熱門景點 必去地標", max_results=4)))
+        tasks.append((city, "shopping", lambda c=city: place_fn(f"{c} 夜市 美食商圈", max_results=4)))
 
     collected: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
@@ -185,7 +186,7 @@ def _fetch_places_pool(
                             "lat": lat,
                             "lng": lng,
                             "desc": addr[:90] if addr else f"{city}高人氣推薦地點。",
-                            "rank_score": _compute_rank_score(rating, reviews, hot_bonus=4.0),
+                            "rank_score": _compute_rank_score(rating, reviews, hot_bonus=8.0 if cat in ("food", "cafe") else 2.0),
                         })
                 except Exception:
                     continue
@@ -223,7 +224,7 @@ def _fetch_gemini_picks(
     )
 
     prompt = (
-        f"請針對「{country}：{cities_str}」，依評分與近期討論熱度推薦 **16 至 20 個**多元地點（均衡涵蓋 attraction 景點、food 美食、cafe 咖啡廳、shopping 購物）。\n"
+        f"請針對「{country}：{cities_str}」，依評分與近期討論熱度推薦 **16 至 20 個**地點，**請以美食餐廳（food）與咖啡甜點（cafe）為主（合計至少 12～14 個），景點（attraction）最多不超過 4 個**。\n"
         f"{perspective_guide}\n"
         "僅輸出合法 JSON 物件，不得包含 Markdown 圍欄或額外說明，格式為：\n"
         '{"items": [{"city": "城市名", "name": "繁中名稱", "local_name": "原文名稱", "category": "attraction|food|cafe|shopping", "est_hours": 1.5, "indoor": true, "area": "區域", "rating": 4.6, "review_count": 1800, "sourceTag": "來源標籤(如 Tabelog 3.7 / Threads 熱議 / Naver 好評)", "address": "簡短地址或區域", "desc": "25–45字繁中亮點介紹"}]}\n'
@@ -282,7 +283,7 @@ def _fetch_gemini_picks(
                         "address": str(it.get("address") or "")[:180],
                         "map_url": _google_maps_url(city, name, local_name or None),
                         "desc": str(it.get("desc") or f"{city}高人氣推薦地點。")[:120],
-                        "rank_score": _compute_rank_score(rating, reviews, hot_bonus=2.5),
+                        "rank_score": _compute_rank_score(rating, reviews, hot_bonus=6.5 if cat in ("food", "cafe") else 1.5),
                     })
                 if out:
                     return out
@@ -353,15 +354,29 @@ def discover_ranked_places(
                 item["desc"] = existing["desc"]
             merged_by_key[norm_key] = item
 
-    # 依評分與熱度綜合排名（由高到低）
+    # 依評分與熱度綜合排名，並嚴格控管前 12 張顯示卡中：美食／咖啡為主、景點最多不超過 4 個，其餘全數預存進 reserve_pool
     ranked = sorted(
         merged_by_key.values(),
-        key=lambda x: (float(x.get("rank_score", 0)), float(x.get("rating") or 0), int(x.get("review_count") or 0)),
+        key=lambda x: (
+            1 if x.get("category") in ("food", "cafe") else 0,
+            float(x.get("rank_score", 0)),
+            float(x.get("rating") or 0),
+            int(x.get("review_count") or 0),
+        ),
         reverse=True,
     )[:MAX_TOTAL_POOL]
 
-    display_picks = ranked[:MAX_DISPLAY_PICKS]
-    reserve_pool = ranked[MAX_DISPLAY_PICKS:]
+    display_picks: list[dict[str, Any]] = []
+    reserve_pool: list[dict[str, Any]] = []
+    attraction_shown = 0
+    for item in ranked:
+        is_attr = item.get("category") == "attraction"
+        if len(display_picks) < MAX_DISPLAY_PICKS and (not is_attr or attraction_shown < MAX_DISPLAY_ATTRACTIONS):
+            display_picks.append(item)
+            if is_attr:
+                attraction_shown += 1
+        else:
+            reserve_pool.append(item)
 
     result = {
         "country": country,

@@ -4067,7 +4067,27 @@
           }
         }
       }
-      const items = allItems.slice(0, 12);
+      let items = allItems;
+      if (state.recFilter === "all") {
+        // 全部檢視時以美食／咖啡為主，且景點嚴格不超過 4 個
+        const prioritized = [
+          ...allItems.filter((x) => x.pick.category === "food" || x.pick.category === "cafe"),
+          ...allItems.filter((x) => x.pick.category !== "food" && x.pick.category !== "cafe"),
+        ];
+        const capped = [];
+        let attrCount = 0;
+        for (const entry of prioritized) {
+          if (capped.length >= 12) break;
+          if (entry.pick.category === "attraction") {
+            if (attrCount >= 4) continue;
+            attrCount++;
+          }
+          capped.push(entry);
+        }
+        items = capped;
+      } else {
+        items = allItems.slice(0, 12);
+      }
       const reserveCount = Array.isArray(state.reservePool) ? state.reservePool.length : 0;
       const recHint = document.getElementById("recCountHint");
       if (recHint) {
