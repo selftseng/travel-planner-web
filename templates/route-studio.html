@@ -2205,10 +2205,7 @@
               <div class="section-kicker">CURATED PICKS · RANKED TOP 12</div>
               <h2 id="recHeading" class="editorial-h2">精選景點與美食建議</h2>
             </div>
-            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-              <button id="btnDiscoverRefresh" class="btn-soft btn-sm" type="button">即時搜尋最新推薦</button>
-              <div id="recFilterChips" class="chip-row" role="tablist" aria-label="篩選分類"></div>
-            </div>
+            <div id="recFilterChips" class="chip-row" role="tablist" aria-label="篩選分類"></div>
           </div>
           <div class="perspective-bar">
             <div class="perspective-info">
@@ -4072,11 +4069,6 @@
       }
       const items = allItems.slice(0, 12);
       const reserveCount = Array.isArray(state.reservePool) ? state.reservePool.length : 0;
-      const btnRefresh = document.getElementById("btnDiscoverRefresh");
-      if (btnRefresh) {
-        btnRefresh.disabled = Boolean(state.isDiscoverLoading);
-        btnRefresh.textContent = state.isDiscoverLoading ? "搜尋排名中…" : "即時搜尋最新推薦";
-      }
       const recHint = document.getElementById("recCountHint");
       if (recHint) {
         if (state.isDiscoverLoading) {
@@ -4843,7 +4835,6 @@
       applyTheme(cur === "dark" ? "light" : "dark");
     };
 
-    document.getElementById("btnDiscoverRefresh").onclick = () => fetchDiscoverPicks(true);
     document.getElementById("btnPerspectiveLocal").onclick = () => {
       setState({ searchPerspective: "local", discoveredPicks: null, reservePool: [] });
       fetchDiscoverPicks(false);
